@@ -131,9 +131,12 @@ class Performance:
                 camera = self.cameras[stream_id] = Camera()
             session = context.get("tracking_session_id")
             if camera.session != session or (camera.counts and frames_out < camera.counts[-1][2]):
-                # A restarted pipeline counts from zero again.
+                # A restarted pipeline counts from zero again, and the failed
+                # session's timings must not describe the new one.
                 camera.session = session
                 camera.counts.clear()
+                camera.pipeline.samples.clear()
+                camera.delay.samples.clear()
             camera.counts.append((now, frames_in, frames_out))
             while len(camera.counts) > 1 and camera.counts[1][0] <= now - FPS_WINDOW_SECONDS:
                 camera.counts.popleft()

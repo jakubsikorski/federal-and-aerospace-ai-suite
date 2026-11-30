@@ -988,6 +988,12 @@ def main():
                 noteAnswerPlayback({kind:'answer'}, 'playing');
                 const perfFooter = $('answer-timing').textContent;
                 if (!perfTiming.done || $('answer-timing').hidden || !perfFooter.includes('Answered aloud in 2.0 s') || /target|✓|!/.test(perfFooter) || !perfFooter.includes('Think 800 ms')) return "answer footer: " + perfFooter;
+                // Cached answer audio can start before the first text arrives.
+                const earlyTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
+                noteAnswerPlayback({kind:'answer'}, 'playing');
+                if (earlyTiming.done || earlyTiming.early == null) return "audio before text was dropped or ended the timing";
+                noteAnswerText(earlyTiming);
+                if (!earlyTiming.done || earlyTiming.outcome !== 'spoken' || earlyTiming.total == null) return "audio before text not timed: " + earlyTiming.outcome;
                 const savedAudio = state.audioOn; state.audioOn = false;
                 const offTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
                 state.audioOn = true; offTiming.firstText = perfNow - 500;
@@ -1007,9 +1013,11 @@ def main():
             ''')
             assert new_ui is True, new_ui
             for _ in range(50):
-                if PERF_MARKS: break
+                if len(PERF_MARKS) >= 2: break
                 time.sleep(.05)
-            assert len(PERF_MARKS) == 1 and PERF_MARKS[0]['outcome'] == 'spoken' and set(PERF_MARKS[0]['stages']) == {'listening', 'hear', 'think', 'speak'} \
+            # The second mark is the turn whose audio started before its text.
+            assert len(PERF_MARKS) == 2 and PERF_MARKS[1]['outcome'] == 'spoken' and 'spoken_answer_ms' in PERF_MARKS[1], PERF_MARKS
+            assert PERF_MARKS[0]['outcome'] == 'spoken' and set(PERF_MARKS[0]['stages']) == {'listening', 'hear', 'think', 'speak'} \
                 and 1990 <= PERF_MARKS[0]['spoken_answer_ms'] <= 2500 and PERF_MARKS[0]['stages']['think'] == 800 and 'ack_ms' in PERF_MARKS[0], PERF_MARKS
             result = async_js('''const done = arguments[arguments.length - 1];
               window.eval(`(async () => {

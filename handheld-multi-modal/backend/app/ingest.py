@@ -98,6 +98,17 @@ def _utc(epoch: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
 
+def _geometry(obj: dict, context: dict, meta: dict) -> dict:
+    """Box and frame size of one observation, as the alert zone check reads them."""
+    rect = obj.get("detection_rect")
+    if rect is None and all(k in obj for k in ("x", "y", "w", "h")):
+        rect = [obj.get(k) for k in ("x", "y", "w", "h")]
+    # DLSPS publishes the frame size as metadata width/height.
+    return {"detection_rect": rect,
+            "frame_width": obj.get("frame_width", context.get("frame_width", meta.get("width"))),
+            "frame_height": obj.get("frame_height", context.get("frame_height", meta.get("height")))}
+
+
 class Ingest:
     """Owns its own SQLite connection; the API threads never share this one."""
 
@@ -305,6 +316,8 @@ class Ingest:
                     and confidence >= self.predicted_confidence):
                 confidence = None
             key = (stream_id, identity[0], identity[1], tracker_id)
+            geometry = _geometry(obj, context, meta)
+            first_seen = None
             first_stamp, first_at, count = stamp, observed_at, 1
             first_frame = (context.get("frame_sequence"), context.get("source_frame_id"))
             first_ingress = context.get("ingress_at")
@@ -314,7 +327,8 @@ class Ingest:
                 if seed is None or observed_at - seed["last_at"] > self.gap:
                     seed = self.tentative[key] = {"stamp": stamp, "at": observed_at,
                                                   "count": 0, "peak": None, "frame": first_frame,
-                                                  "ingress": first_ingress, "attributes": []}
+                                                  "ingress": first_ingress, "attributes": [],
+                                                  "first": {"peak_confidence": confidence, **geometry}}
                 seed["count"] += 1
                 # Classifier output seen before admission is replayed, with its own
                 # timestamp, once the track is stored (at most min_observations entries).
@@ -329,7 +343,7 @@ class Ingest:
                 del self.tentative[key]
                 first_stamp, first_at, count = seed["stamp"], seed["at"], seed["count"]
                 first_frame, confidence = seed["frame"], seed["peak"]
-                first_ingress = seed["ingress"]
+                first_ingress, first_seen = seed["ingress"], seed["first"]
                 replay = seed["attributes"]
             self.conn.execute(
                 """INSERT INTO tracks (stream_id, tracking_session_id, history_generation,
@@ -355,6 +369,8 @@ class Ingest:
                     "first_observed_utc": first_stamp, "observation_count": 0,
                     "peak_confidence": confidence, "confidence_freshness": FRESHNESS,
                     "first_at": first_at, "first_ingress_at": first_ingress,
+                    # What the rules saw on the first sighting, for time to alert.
+                    "first_seen": first_seen or {"peak_confidence": confidence, **geometry},
                 }
                 if key in self.first_crop:
                     entry["first_crop_at"] = self.first_crop.pop(key)
@@ -363,14 +379,7 @@ class Ingest:
             entry["observation_count"] += count
             if confidence is not None:
                 entry["peak_confidence"] = max(entry["peak_confidence"] or 0.0, confidence)
-            rect = obj.get("detection_rect")
-            if rect is None and all(k in obj for k in ("x", "y", "w", "h")):
-                rect = [obj.get(k) for k in ("x", "y", "w", "h")]
-            entry["detection_rect"] = rect
-            # DLSPS publishes the frame size as metadata width/height.
-            for field, meta_field in (("frame_width", "width"), ("frame_height", "height")):
-                value = obj.get(field, context.get(field, meta.get(meta_field)))
-                entry[field] = value
+            entry.update(geometry)
             entry["object_touches_frame"] = bool(
                 obj.get("object_touches_frame", context.get("object_touches_frame", False)))
             if count > 1:

@@ -3191,10 +3191,13 @@ def test_performance_frame_rates_drops_health_and_session_reset():
     camera = perf.snapshot(["cam1"])["cameras"]["cam1"]
     assert (camera["health"], camera["drop_percent"], camera["processed_fps"]) == ("dropping", 50.0, 15.0), camera
     assert perf.snapshot(["cam1"])["kpis"]["cameras"] == {"smooth": 0, "running": 1, "status": "info"}
-    # A restarted pipeline counts from 1 again: no negative rate.
+    # A restarted pipeline counts from 1 again: no negative rate, and the old
+    # session's timings are gone.
     clock[0] += 1
     frame(1, 1, session="s2")
-    assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "starting"
+    restarted = perf.snapshot(["cam1"])["cameras"]["cam1"]
+    assert restarted["health"] == "starting" and restarted["pipeline_seconds"]["count"] == 1
+    assert restarted["detection_delay_seconds"]["count"] == 1
     clock[0] += 10
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "offline"
     # Without the ingress stamp frames still count; disagreeing clocks are not a delay.
@@ -3522,13 +3525,20 @@ def test_time_to_alert_counts_only_alerts_raised_on_appearance():
         _observe(ing, "cam2", 5, count=15, label="car", start=now, extra_context=stamp)
         _observe(ing, "cam2", 6, count=3, start=now + 2, confidence=0.9, extra_context=stamp)
         _observe(ing, "cam2", 6, count=1, start=now + 3, confidence=0.99, extra_context=stamp)
-        assert ing.conn.execute("SELECT count(*) FROM rule_matches").fetchone()[0] == 3
+        # The confidence is reached within admission, after the first sighting.
+        for index, confidence in enumerate((0.9, 0.9, 0.99)):
+            _observe(ing, "cam2", 7, start=now + 5 + index * 0.1, confidence=confidence,
+                     extra_context=stamp)
+        # A stamp from the future is not a latency, on the KPI or the alert chip.
+        _observe(ing, "cam1", 8, count=3, start=now + 6,
+                 extra_context={"ingress_at": now + 100, "frames_in": 1})
+        assert ing.conn.execute("SELECT count(*) FROM rule_matches").fetchone()[0] == 5
         measured = perf.snapshot([])["kpis"]["time_to_alert"]
         assert measured["count"] == 1 and 0.25 <= measured["last"] < 2, measured
         state = types.SimpleNamespace(alerts=alerts, arbiter=types.SimpleNamespace(timing=lambda ref: {}))
         readouts = [_latency(state, match_id)["time_to_alert"] for match_id in alerts.latency]
         # The alert chip shows time to alert only where the KPI counts it.
-        assert readouts.count(None) == 2 and min(v for v in readouts if v is not None) >= 0.25, readouts
+        assert readouts.count(None) == 4 and min(v for v in readouts if v is not None) >= 0.25, readouts
         assert perf.snapshot(["cam1"])["cameras"]["cam1"]["detection_delay_seconds"]["count"] == 3
         ing.conn.close()
         alerts.close()

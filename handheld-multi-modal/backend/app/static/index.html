@@ -2825,10 +2825,19 @@ function noteAnswerPlayback(item, event) {
   if (!timing?.voice || !timing.audio || timing.done || item.kind !== "answer") return;
   if (event === "blocked") return finishAnswerTiming(timing, "blocked");
   if (event === "playing" && item.ack) { timing.ack ??= performance.now(); return; }
-  // Answer speech is made from answer text; audio before it is not this answer.
-  if (item.ack || timing.firstText == null) return;
+  if (item.ack) return;
+  // Speech and text arrive on separate connections, so cached answer audio can
+  // start first: keep its time and finish when the first text arrives.
+  if (timing.firstText == null) { if (event === "playing") timing.early ??= performance.now(); return; }
   if (event === "playing") timing.playing = performance.now();
   finishAnswerTiming(timing, event === "playing" ? "spoken" : "failed");
+}
+function noteAnswerText(timing) {
+  if (!timing || timing.firstText != null) return;
+  timing.firstText = performance.now();
+  if (timing.early == null) return renderAnswerTiming();
+  timing.playing = timing.early;
+  finishAnswerTiming(timing, "spoken");
 }
 function finishAnswerTiming(timing, outcome) {
   if (timing.done) return;
@@ -4765,7 +4774,7 @@ async function submitAssistant(payload, label = null) {
   } else if (!payload.page_token && state.answerTiming) {
     clearTimeout(state.answerTiming.timer); state.answerTiming = null; renderAnswerTiming();
   }
-  const firstText = () => { if (timing && timing.firstText == null) { timing.firstText = performance.now(); renderAnswerTiming(); } };
+  const firstText = () => noteAnswerText(timing);
   if (!payload.page_token) {
     archiveAssistantTurn();
     state.assistantContext = {text: label || payload.text || "Filtered search", payload: structuredClone(payload)};

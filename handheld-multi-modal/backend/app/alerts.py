@@ -540,6 +540,17 @@ class Alerts:
         x, y, w, h = rect
         return ((x + w / 2.0) / width, (y + h) / height)
 
+    def _first_sighting_matches(self, rule: dict, entry: dict) -> bool:
+        """Whether the first sighting alone met the rule's confidence and zone."""
+        first = entry.get("first_seen") or {}
+        if rule["min_confidence"] is not None and (
+                first.get("peak_confidence") or 0.0) < rule["min_confidence"]:
+            return False
+        if rule.get("zone") is None:
+            return True
+        point = self._foot(first)
+        return point is not None and _point_in_polygon(point, rule["zone"]["points"])
+
     def _in_zone(self, rule: dict, track_id: int, entry: dict) -> bool:
         zone = rule.get("zone")
         if zone is None:
@@ -619,14 +630,17 @@ class Alerts:
                                       "ingress_at": entry.get("first_ingress_at"),
                                       "qualified_at": entry.get("last_at"), "matched_at": matched_at}
             # Time to alert: the first sighting's decoded frame to this alert. Only
-            # alerts raised on appearance count; a dwell or a later zone entry waits
-            # on purpose and is not pipeline latency.
+            # alerts raised on appearance count; a dwell, or a zone or confidence
+            # reached after the first sighting, waits on purpose and is not latency.
             ingress_at = entry.get("first_ingress_at")
+            latency = (matched_at - ingress_at if isinstance(ingress_at, (int, float))
+                       and not isinstance(ingress_at, bool) else math.nan)
             if (entry.get("admitted_now") and rule.get("dwell_seconds") is None
-                    and isinstance(ingress_at, (int, float)) and not isinstance(ingress_at, bool)):
-                self.latency[match_id]["time_to_alert"] = matched_at - ingress_at
+                    and math.isfinite(latency) and 0 <= latency < 3600
+                    and self._first_sighting_matches(rule, entry)):
+                self.latency[match_id]["time_to_alert"] = latency
                 if self.performance is not None:
-                    self.performance.alert_raised(matched_at - ingress_at)
+                    self.performance.alert_raised(latency)
             while len(self.latency) > 500:
                 self.latency.pop(next(iter(self.latency)))
             incident_id, notify, reopened = self._attach(conn, rule, entry, track_id, match_id)
