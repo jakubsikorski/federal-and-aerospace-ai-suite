@@ -626,15 +626,14 @@ class Alerts:
             if not inserted:
                 continue  # already matched in an earlier process: never replayed
             matched_at = time.time()
-            self.latency[match_id] = {"detected_at": entry.get("first_at"),
-                                      "ingress_at": entry.get("first_ingress_at"),
+            detected_at = entry.get("first_at")
+            self.latency[match_id] = {"detected_at": detected_at,
                                       "qualified_at": entry.get("last_at"), "matched_at": matched_at}
-            # Time to alert: the first sighting's decoded frame to this alert. Only
-            # alerts raised on appearance count; a dwell, or a zone or confidence
+            # Time to alert: the first sighting's published detection to this alert.
+            # Only alerts raised on appearance count; a dwell, or a zone or confidence
             # reached after the first sighting, waits on purpose and is not latency.
-            ingress_at = entry.get("first_ingress_at")
-            latency = (matched_at - ingress_at if isinstance(ingress_at, (int, float))
-                       and not isinstance(ingress_at, bool) else math.nan)
+            latency = (matched_at - detected_at if isinstance(detected_at, (int, float))
+                       and not isinstance(detected_at, bool) else math.nan)
             if (entry.get("admitted_now") and rule.get("dwell_seconds") is None
                     and math.isfinite(latency) and 0 <= latency < 3600
                     and self._first_sighting_matches(rule, entry)):

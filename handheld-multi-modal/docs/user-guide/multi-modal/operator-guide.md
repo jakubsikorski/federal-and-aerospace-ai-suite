@@ -378,12 +378,11 @@ grade the values against targets.
 
 1. **Resources | Performance** - switch between the two views.
 2. **Tiles** - one number per question an operator asks about speed:
-   - **Time to alert** - how quickly an alert is raised after an object first appears in the
-     camera image.
+   - **Time to alert** - how quickly an alert is raised after an object is first detected.
    - **Spoken answer** - from the end of your spoken question to the first sound of the
      answer. Only voice questions asked with **Audio on** are counted.
-   - **Smooth cameras** - cameras whose frames are processed as fast as they arrive,
-     without skipping frames or detecting late.
+   - **Camera frames/s** - frames per second the cameras' pipelines process (lowest to
+     highest), and how many cameras are live.
    - **Answer speed** - approximate words per second while the answer is written (**~**
      means approximate). It shows exact tokens per second once Chat Q&A reports them.
    - **Peak memory** - the highest host memory use.
@@ -401,16 +400,12 @@ grade the values against targets.
    until the console has timed a request.
    Open **Details** for the typical and 95% values and, once a service reports its own
    measurements, a **Reported by** line with them (since that service started).
-5. **Cameras** - frames per second (**29.8 of 30** means 29.8 processed of the 30 received
-   from the camera) and skipped frames over the last 5 seconds, and detection time over the
-   last 30 seconds, for each camera. **Health** reads **Smooth**, **Dropping
-   frames** (more than 10% skipped), **Delayed** (detection over 400 ms), **Measuring**, or
-   **Offline**.
+5. **Cameras** - frames per second each camera's pipeline processed over the last 5 seconds.
+   **Status** reads **Live**, **Measuring**, or **Offline** (no frames for over 5 seconds).
 
 The same measurements appear where you are already looking:
 
-- **Video badge** - detection time and frames per second for the selected camera, such as
-  **Detect 120 ms · 29.8 of 30 fps**. It starts with the reason when a camera is not smooth.
+- **Video badge** - frames per second for the selected camera, such as **24 fps**.
 - **Under the answer** - after a spoken answer, **Answered aloud in 2.4 s** shows the time to
   the first sound; open it to see the listening, hearing, thinking, and speaking stages. Typed
   questions show **First words in 640 ms**.

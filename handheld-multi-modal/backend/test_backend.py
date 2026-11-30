@@ -3159,100 +3159,38 @@ def test_profile_validation_and_required_source_startup():
 
 
 # -- performance KPIs ------------------------------------------------
-def test_performance_frame_rates_drops_health_and_session_reset():
-    from app.performance import Performance
+def test_performance_camera_frame_rate_session_reset_and_eviction():
+    from app.performance import MAX_CAMERAS, Performance
 
     clock = [100.0]
     perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
 
-    def frame(frames_in, frames_out, session="s1", **extra):
-        perf.frame("cam1", {"tracking_session_id": session, "frame_sequence": frames_out,
-                            "frames_in": frames_in, "pipeline_ms": 40.0,
-                            "ingress_at": 4999.9, **extra})
+    def frame(frames, session="s1"):
+        perf.frame("cam1", {"tracking_session_id": session, "frame_sequence": frames})
 
-    frame(30, 30)
+    frame(30)
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "starting"
     for second in range(1, 7):
         clock[0] = 100.0 + second
-        frame(30 + 30 * second, 30 + 30 * second)
+        frame(30 + 24 * second)
     snap = perf.snapshot(["cam1", "cam2"])
-    camera = snap["cameras"]["cam1"]
-    assert (camera["processed_fps"], camera["ingress_fps"], camera["drop_percent"]) == (30.0, 30.0, 0.0), camera
-    assert camera["health"] == "smooth" and snap["cameras"]["cam2"] == {"health": "no_data"}
-    assert camera["detection_delay_seconds"]["p50"] == 0.1 and camera["pipeline_seconds"]["p50"] == 0.04
-    # Described, never judged: no target and no pass/fail.
-    assert snap["kpis"]["cameras"] == {"smooth": 1, "running": 1, "status": "info"}
-    assert snap["kpis"]["time_to_alert"]["detection_delay_p50"] == 0.1
-    assert perf.snapshot(["cam1"])["cameras"]["cam1"]["detection_delay_seconds"]["status"] == "info"
-    # The leaky queue skips half of the decoded frames.
-    for step in range(1, 7):
-        clock[0] = 106.0 + step
-        frame(210 + 30 * step, 210 + 15 * step)
-    camera = perf.snapshot(["cam1"])["cameras"]["cam1"]
-    assert (camera["health"], camera["drop_percent"], camera["processed_fps"]) == ("dropping", 50.0, 15.0), camera
-    assert perf.snapshot(["cam1"])["kpis"]["cameras"] == {"smooth": 0, "running": 1, "status": "info"}
-    # A restarted pipeline counts from 1 again: no negative rate, and the old
-    # session's timings are gone.
+    # Only the frames the pipeline processed, from the counter it already publishes.
+    assert snap["cameras"] == {"cam1": {"health": "live", "processed_fps": 24.0},
+                               "cam2": {"health": "no_data"}}, snap["cameras"]
+    assert snap["kpis"]["cameras"] == {"live": 1, "total": 2}
+    # A restarted pipeline counts from 1 again: no negative rate.
     clock[0] += 1
-    frame(1, 1, session="s2")
-    restarted = perf.snapshot(["cam1"])["cameras"]["cam1"]
-    assert restarted["health"] == "starting" and restarted["pipeline_seconds"]["count"] == 1
-    assert restarted["detection_delay_seconds"]["count"] == 1
+    frame(1, session="s2")
+    assert perf.snapshot(["cam1"])["cameras"]["cam1"] == {"health": "starting", "processed_fps": None}
+    frame(True, session="s2")
+    assert [c[1] for c in perf.cameras["cam1"].counts] == [1], "a non-integer counter is ignored"
     clock[0] += 10
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "offline"
-    # Without the ingress stamp frames still count; disagreeing clocks are not a delay.
-    before = len(perf.cameras["cam1"].delay.samples)
-    frame(None, 2, session="s2", ingress_at=6000.0)
-    frame(None, 3, session="s2", frame_sequence=True)
-    assert len(perf.cameras["cam1"].delay.samples) == before
-    assert [c[1:] for c in perf.cameras["cam1"].counts] == [(1, 1), (None, 2)]
-
-
-def test_performance_frame_rate_is_what_the_camera_sends_and_cameras_are_evicted():
-    from app.performance import MAX_CAMERAS, Performance
-
-    clock = [0.0]
-    perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
-    # The stream header says 30 fps but the camera sends 24, and all 24 are
-    # processed: the rate is measured from received frames, never the header.
-    for second in range(4):
-        clock[0] = second
-        perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 24 * second,
-                           "frames_in": 24 * second, "source_fps": 30.0})
-    camera = perf.snapshot(["cam"])["cameras"]["cam"]
-    assert (camera["health"], camera["ingress_fps"], camera["processed_fps"]) == ("smooth", 24.0, 24.0)
-    assert "source_fps" not in camera
     for index in range(MAX_CAMERAS + 1):
-        clock[0] = 10 + index
+        clock[0] = 200 + index
         perf.frame(f"c{index}", {"tracking_session_id": "s", "frame_sequence": 1})
     assert len(perf.cameras) == MAX_CAMERAS and f"c{MAX_CAMERAS}" in perf.cameras
-    assert "cam" not in perf.cameras, "the longest-silent camera makes room"
-
-
-def test_performance_camera_delayed_uses_fixed_limit():
-    from app.performance import DELAYED_SECONDS, P95_MIN_SAMPLES, Performance
-
-    clock = [0.0]
-    perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
-
-    def run(delay):
-        perf.cameras.clear()
-        for second in range(P95_MIN_SAMPLES):
-            clock[0] = 1000.0 * delay + second
-            perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 30 * second,
-                               "frames_in": 30 * second, "ingress_at": 5000.0 - delay})
-        return perf.snapshot(["cam"])["cameras"]["cam"]
-
-    assert DELAYED_SECONDS == 0.4
-    assert run(0.3)["health"] == "smooth"
-    perf.cameras.clear()
-    for second in range(P95_MIN_SAMPLES - 1):
-        clock[0] = 9000.0 + second
-        perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 30 * second,
-                           "frames_in": 30 * second, "ingress_at": 5000.0 - 0.5})
-    assert perf.snapshot(["cam"])["cameras"]["cam"]["health"] == "smooth", "too few samples for p95"
-    late = run(0.5)
-    assert (late["health"], late["reason"]) == ("delayed", "Detection delay over 400 ms"), late
+    assert "cam1" not in perf.cameras, "the longest-silent camera makes room"
 
 
 def test_performance_values_show_from_one_sample_and_have_no_targets():
@@ -3519,19 +3457,17 @@ def test_time_to_alert_counts_only_alerts_raised_on_appearance():
         alerts.create(ing.conn, {"class_label": "car", "dwell_seconds": 1})
         alerts.create(ing.conn, {"class_label": "person", "stream_id": "cam2", "min_confidence": 0.95})
         now = time.time()
-        stamp = {"ingress_at": now - 0.25, "frames_in": 1}
-        _observe(ing, "cam1", 1, count=3, start=now, extra_context=stamp)
+        # Measured from the first published detection (observed_at), 0.25 s ago.
+        _observe(ing, "cam1", 1, count=3, start=now - 0.25)
         # Waits on purpose: a dwell, and a confidence reached only later.
-        _observe(ing, "cam2", 5, count=15, label="car", start=now, extra_context=stamp)
-        _observe(ing, "cam2", 6, count=3, start=now + 2, confidence=0.9, extra_context=stamp)
-        _observe(ing, "cam2", 6, count=1, start=now + 3, confidence=0.99, extra_context=stamp)
+        _observe(ing, "cam2", 5, count=15, label="car", start=now - 10)
+        _observe(ing, "cam2", 6, count=3, start=now - 8, confidence=0.9)
+        _observe(ing, "cam2", 6, count=1, start=now - 7, confidence=0.99)
         # The confidence is reached within admission, after the first sighting.
         for index, confidence in enumerate((0.9, 0.9, 0.99)):
-            _observe(ing, "cam2", 7, start=now + 5 + index * 0.1, confidence=confidence,
-                     extra_context=stamp)
-        # A stamp from the future is not a latency, on the KPI or the alert chip.
-        _observe(ing, "cam1", 8, count=3, start=now + 6,
-                 extra_context={"ingress_at": now + 100, "frames_in": 1})
+            _observe(ing, "cam2", 7, start=now - 5 + index * 0.1, confidence=confidence)
+        # A detection time from the future is not a latency, on the KPI or the alert chip.
+        _observe(ing, "cam1", 8, count=3, start=now + 100)
         assert ing.conn.execute("SELECT count(*) FROM rule_matches").fetchone()[0] == 5
         measured = perf.snapshot([])["kpis"]["time_to_alert"]
         assert measured["count"] == 1 and 0.25 <= measured["last"] < 2, measured
@@ -3539,7 +3475,6 @@ def test_time_to_alert_counts_only_alerts_raised_on_appearance():
         readouts = [_latency(state, match_id)["time_to_alert"] for match_id in alerts.latency]
         # The alert chip shows time to alert only where the KPI counts it.
         assert readouts.count(None) == 4 and min(v for v in readouts if v is not None) >= 0.25, readouts
-        assert perf.snapshot(["cam1"])["cameras"]["cam1"]["detection_delay_seconds"]["count"] == 3
         ing.conn.close()
         alerts.close()
 

@@ -3,7 +3,7 @@
 
 """Rolling, process-local performance KPIs for the Panel.
 
-Time to alert, time to spoken answer, per-camera frame rates and drops,
+Time to alert, time to spoken answer, per-camera frame rates,
 approximate answer speed, peak memory and the Handheld's own view of
 service calls (speech recognition, speech synthesis, first words). Every store is bounded and every
 call is a few dictionary operations under one lock, so recording never slows
@@ -20,17 +20,12 @@ from collections import deque
 
 VERSION = 1
 WINDOW_SECONDS = 300.0
-CAMERA_WINDOW_SECONDS = 30.0
 FPS_WINDOW_SECONDS = 5.0
 OFFLINE_SECONDS = 5.0
 MAX_SAMPLES = 2000
 # Nearest-rank p95 of fewer than 20 samples is the largest sample.
 P95_MIN_SAMPLES = 20
 MAX_CAMERAS = 64
-# Camera health is an operating state, not a KPI target: a camera that keeps
-# up drops almost nothing and detects within a fraction of a second.
-MAX_DROP_PERCENT = 10.0
-DELAYED_SECONDS = 0.4
 VOICE_STAGES = ("listening", "hear", "think", "speak")
 VOICE_OUTCOMES = ("spoken", "blocked", "failed")
 
@@ -87,8 +82,6 @@ class Camera:
     def __init__(self):
         self.session = None
         self.counts: deque = deque(maxlen=MAX_SAMPLES)
-        self.pipeline = Window(CAMERA_WINDOW_SECONDS)
-        self.delay = Window(CAMERA_WINDOW_SECONDS)
         self.last = None
 
 
@@ -111,17 +104,13 @@ class Performance:
         self.memory_sampled = None
 
     # -- recording ---------------------------------------------------------
-    def frame(self, stream_id: str, context: dict, received_at: float | None = None) -> None:
-        """One published observation. Counters are cumulative per tracking session,
-        so a lost MQTT message never breaks a rate: rates come from deltas."""
+    def frame(self, stream_id: str, context: dict) -> None:
+        """One published observation. The pipeline's frame counter is cumulative
+        per tracking session, so a lost MQTT message never breaks the rate."""
         now = self.clock()
-        received_at = self.wall() if received_at is None else received_at
-        frames_out = context.get("frame_sequence")
-        frames_in = context.get("frames_in")
-        if not isinstance(frames_out, int) or isinstance(frames_out, bool):
+        frames = context.get("frame_sequence")
+        if not isinstance(frames, int) or isinstance(frames, bool):
             return
-        if not isinstance(frames_in, int) or isinstance(frames_in, bool):
-            frames_in = None
         with self.lock:
             camera = self.cameras.get(stream_id)
             if camera is None:
@@ -130,28 +119,17 @@ class Performance:
                     del self.cameras[min(self.cameras, key=lambda key: self.cameras[key].last or 0)]
                 camera = self.cameras[stream_id] = Camera()
             session = context.get("tracking_session_id")
-            if camera.session != session or (camera.counts and frames_out < camera.counts[-1][2]):
-                # A restarted pipeline counts from zero again, and the failed
-                # session's timings must not describe the new one.
+            if camera.session != session or (camera.counts and frames < camera.counts[-1][1]):
+                # A restarted pipeline counts from zero again.
                 camera.session = session
                 camera.counts.clear()
-                camera.pipeline.samples.clear()
-                camera.delay.samples.clear()
-            camera.counts.append((now, frames_in, frames_out))
+            camera.counts.append((now, frames))
             while len(camera.counts) > 1 and camera.counts[1][0] <= now - FPS_WINDOW_SECONDS:
                 camera.counts.popleft()
             camera.last = now
-            pipeline_ms = _number(context.get("pipeline_ms"))
-            if pipeline_ms is not None and pipeline_ms >= 0:
-                camera.pipeline.add(pipeline_ms / 1000, now)
-            ingress_at = _number(context.get("ingress_at"))
-            # Cross-container interval on one host clock; a negative value means
-            # the clocks disagree, which is not a latency.
-            if ingress_at is not None and 0 <= received_at - ingress_at < 60:
-                camera.delay.add(received_at - ingress_at, now)
 
     def alert_raised(self, seconds: float) -> None:
-        """Decoded frame of the object's first sighting to the alert being created."""
+        """The object's first published detection to the alert being created."""
         if _number(seconds) is not None and 0 <= seconds < 3600:
             with self.lock:
                 self.alert.add(seconds, self.clock())
@@ -222,31 +200,11 @@ class Performance:
             return {"health": "no_data"}
         first, last = camera.counts[0], camera.counts[-1]
         span = last[0] - first[0]
-        processed = ingress = drop = None
-        if span >= 1.0:
-            processed = (last[2] - first[2]) / span
-            if first[1] is not None and last[1] is not None and last[1] > first[1]:
-                ingress = (last[1] - first[1]) / span
-                drop = max(0.0, 100.0 * (1 - (last[2] - first[2]) / (last[1] - first[1])))
-        pipeline = summary(camera.pipeline.values(now))
-        delay = summary(camera.delay.values(now))
+        # Frames the pipeline processed, from the counter it already publishes.
+        processed = round((last[1] - first[1]) / span, 1) if span >= 1.0 else None
         if now - camera.last > OFFLINE_SECONDS:
-            health, reason = "offline", "No frames for over 5 s"
-        elif processed is None:
-            health, reason = "starting", "Measuring"
-        elif drop is not None and drop > MAX_DROP_PERCENT:
-            health, reason = "dropping", f"{drop:.0f}% of decoded frames skipped"
-        elif delay["p95"] is not None and delay["p95"] > DELAYED_SECONDS:
-            health, reason = "delayed", "Detection delay over 400 ms"
-        else:
-            health, reason = "smooth", None
-        rounded = lambda value: None if value is None else round(value, 1)  # noqa: E731
-        # Ingress counts frames decoded from the MediaMTX stream, so it is what the
-        # camera really delivered, not the frame rate written in its stream header.
-        return {"health": health, "reason": reason, "ingress_fps": rounded(ingress),
-                "processed_fps": rounded(processed),
-                "drop_percent": rounded(drop), "pipeline_seconds": pipeline,
-                "detection_delay_seconds": delay}
+            return {"health": "offline", "processed_fps": None}
+        return {"health": "starting" if processed is None else "live", "processed_fps": processed}
 
     def snapshot(self, stream_ids: list[str] | None = None, telemetry: dict | None = None) -> dict:
         now = self.clock()
@@ -265,20 +223,14 @@ class Performance:
             asr = summary(self.asr_seconds.values(now)), summary(self.asr_rtfx.values(now), 2)
             tts = summary(self.tts_seconds.values(now)), summary(self.tts_rtf.values(now), 2)
             memory_values = self.memory.values(now)
-        running = [c for c in cameras.values() if c["health"] not in ("no_data", "offline")]
-        smooth = sum(c["health"] == "smooth" for c in running)
-        camera_status = ("no_data" if not running else "insufficient"
-                         if any(c["health"] == "starting" for c in running) else "info")
-        delays = sorted(c["detection_delay_seconds"]["p50"] for c in running
-                        if c["detection_delay_seconds"]["status"] == "info")
+        live = sum(c["health"] == "live" for c in cameras.values())
         return {
             "version": VERSION, "window_seconds": WINDOW_SECONDS, "generated_at": self.wall(),
             "kpis": {
-                "time_to_alert": {**alert, "unit": "s",
-                                  "detection_delay_p50": delays[len(delays) // 2] if delays else None},
+                "time_to_alert": {**alert, "unit": "s"},
                 "spoken_answer": {**voice, "unit": "s", "stages": stages,
                                   "acknowledged_p50": ack, "untimed": untimed},
-                "cameras": {"smooth": smooth, "running": len(running), "status": camera_status},
+                "cameras": {"live": live, "total": len(cameras)},
                 "answer_speed": {**speed, "unit": "words/s", "approximate": True},
                 "memory": {"last": memory_values[-1] if memory_values else None,
                            "peak": max(memory_values) if memory_values else None,

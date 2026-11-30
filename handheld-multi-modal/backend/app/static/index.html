@@ -393,10 +393,8 @@ SPDX-License-Identifier: Apache-2.0
   #camera-performance { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   #camera-performance th, #camera-performance td { padding: 8px 6px; text-align: left; border-bottom: 1px solid var(--line); }
   #camera-performance th { color: var(--muted); font-weight: 600; }
-  #camera-performance tr[data-health="dropping"] td, #camera-performance tr[data-health="delayed"] td,
   #camera-performance tr[data-health="offline"] td { color: var(--warn); }
   #perf-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-  #latency-badge[data-health="dropping"], #latency-badge[data-health="delayed"] { color: var(--warn); }
   #answer-timing { padding: 0 0 6px; font-size: 12px; color: var(--muted); }
   #answer-timing summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; }
   .stage-bar { display: flex; height: 8px; margin: 4px 0; border-radius: 4px; overflow: hidden; background: var(--line); }
@@ -881,7 +879,7 @@ SPDX-License-Identifier: Apache-2.0
           <h3 id="service-heading">Services</h3>
           <div id="service-grid" aria-labelledby="service-heading"></div>
           <table id="camera-performance" hidden>
-            <thead><tr><th scope="col">Camera</th><th scope="col">Health</th><th scope="col">Frames/s</th><th scope="col">Skipped</th><th scope="col">Detect</th></tr></thead>
+            <thead><tr><th scope="col">Camera</th><th scope="col">Status</th><th scope="col">Frames/s</th></tr></thead>
             <tbody></tbody>
           </table>
           <p id="perf-note">Waiting for measurements…</p>
@@ -1581,28 +1579,20 @@ function startLatency(current) {
     renderVideoBadge();
   }, 1000);
 }
-const CAMERA_HEALTH = {smooth: "Smooth", starting: "Measuring", dropping: "Dropping frames", delayed: "Delayed",
-  offline: "Offline", no_data: "No frames"};
-const typicalDelay = (camera) => hasValue(camera?.detection_delay_seconds) ? camera.detection_delay_seconds.p50 : null;
-// "29.8 of 30": frames/s processed of frames/s received from the camera via MediaMTX.
-const cameraFps = (camera) => camera.processed_fps == null ? null
-  : camera.processed_fps + (camera.ingress_fps != null ? " of " + camera.ingress_fps : "");
-// The selected camera's detection delay and frame rate, then the browser's video delay.
+const CAMERA_HEALTH = {live: "Live", starting: "Measuring", offline: "Offline", no_data: "No frames"};
+// The selected camera's processed frame rate, then the browser's video delay.
 function renderVideoBadge() {
   const badge = $("latency-badge");
   const camera = state.selected && state.selected !== "all" ? state.performance?.cameras?.[state.selected] : null;
   const parts = [];
   if (camera?.health === "starting") parts.push("Measuring camera…");
   else if (camera && camera.health !== "no_data" && camera.health !== "offline") {
-    if (camera.health !== "smooth") parts.push(CAMERA_HEALTH[camera.health] || camera.health);
-    const delay = typicalDelay(camera);
-    if (delay != null) parts.push("Detect " + perfSeconds(delay));
-    if (camera.processed_fps != null) parts.push(cameraFps(camera) + " fps");
+    if (camera.processed_fps != null) parts.push(camera.processed_fps + " fps");
   }
   if (state.videoDelayText) parts.push(state.videoDelayText);
   badge.textContent = parts.join(" · ");
   badge.dataset.health = camera?.health || "";
-  badge.title = [camera?.reason, camera ? "Detect: camera frame decoded to detection received (typical, last 30 s). Frames/s: processed of received from the camera (last 5 s)." : null,
+  badge.title = [camera ? "Frames/s: frames the pipeline processed (last 5 s)." : null,
     state.videoDelayText ? "Video delay is estimated by this browser." : null].filter(Boolean).join("\n");
   badge.classList.toggle("show", parts.length > 0);
 }
@@ -4164,7 +4154,8 @@ function renderPerformance() {
   const spread = (summary) => summary.p95 != null ? "\n95% at or below " + perfSeconds(summary.p95) : "";
   const stages = Object.entries(voice.stages || {}).filter(([, value]) => value != null)
     .map(([name, value]) => titleCase(name) + " " + perfSeconds(value)).join(", ");
-  const worst = Object.entries(snapshot.cameras || {}).find(([, camera]) => camera.reason && camera.health !== "starting");
+  const rates = Object.values(snapshot.cameras || {}).map((camera) => camera.processed_fps).filter((fps) => fps != null);
+  const low = Math.min(...rates), high = Math.max(...rates);
   const chatSpeed = state.telemetry?.services?.chat?.metrics?.decode_tokens_per_second;
   // Exact tokens/s replaces ~words/s as soon as the service reports it.
   const decodeReady = ["ok", "stale"].includes(chatSpeed?.state) && (chatSpeed.p50 ?? chatSpeed.value) != null
@@ -4173,19 +4164,18 @@ function renderPerformance() {
   const tiles = [
     {id: "alert", label: "Time to alert", value: typicalValue(alert),
       detail: typicalDetail(alert, "alert", "alerts",
-        "No alerts yet" + (alert.detection_delay_p50 != null ? " · detect " + perfSeconds(alert.detection_delay_p50) : "")),
-      title: "Camera frame decoded to alert raised, for alerts raised when the object first appears." + spread(alert)},
+        "No alerts yet"),
+      title: "First detection of the object to alert raised, for alerts raised when the object first appears." + spread(alert)},
     {id: "voice", label: "Spoken answer", value: typicalValue(voice),
       detail: typicalDetail(voice, "answer", "answers", "Ask by voice with Audio on"),
       title: "End of your spoken question to the first sound of the answer." + spread(voice)
         + (stages ? "\nTypical stages: " + stages : "")
         + (voice.acknowledged_p50 != null ? "\nAcknowledged after " + perfSeconds(voice.acknowledged_p50) : "")
         + (voice.untimed ? `\n${voice.untimed} not timed (browser blocked audio or no answer heard)` : "")},
-    {id: "cameras", label: "Smooth cameras",
-      value: cameras.running ? `${cameras.smooth} of ${cameras.running}` : "—",
-      detail: worst ? cameraLabel(worst[0]) + ": " + worst[1].reason
-        : cameras.running ? "All cameras keeping up" : "No camera is sending frames",
-      title: "Smooth: no more than 10% of the frames received from the camera skipped, detection delay under 400 ms."},
+    {id: "cameras", label: "Camera frames/s",
+      value: !rates.length ? "—" : low === high ? low + " fps" : `${low}–${high} fps`,
+      detail: cameras.live ? `${cameras.live} of ${cameras.total} cameras live` : "No camera is sending frames",
+      title: "Frames each camera's pipeline processed per second, over the last 5 s."},
     decodeValue != null
       ? {id: "speed", label: "Answer speed", value: (chatSpeed.state === "stale" ? "◷ " : "") + decodeValue.toFixed(1) + " tokens/\u2060s",
         detail: "Reported by Chat Q&A (since it started)",
@@ -4217,10 +4207,9 @@ function renderPerformance() {
     });
   });
   const rows = Object.entries(snapshot.cameras || {}).map(([streamId, camera]) => {
-    const row = document.createElement("tr"); row.dataset.health = camera.health; row.title = camera.reason || "";
-    const fps = cameraFps(camera) ?? "—";
-    for (const text of [cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health, fps,
-      camera.drop_percent == null ? "—" : camera.drop_percent + "%", perfSeconds(typicalDelay(camera))]) {
+    const row = document.createElement("tr"); row.dataset.health = camera.health;
+    for (const text of [cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health,
+      camera.processed_fps == null ? "—" : String(camera.processed_fps)]) {
       const cell = document.createElement("td"); cell.textContent = text; row.append(cell);
     }
     return row;
@@ -4233,7 +4222,7 @@ function renderPerformance() {
   $("camera-performance").tBodies[0].replaceChildren(...rows);
   $("camera-performance").hidden = !rows.length;
   $("perf-note").textContent = `Measured by the Handheld over the last ${Math.round(snapshot.window_seconds / 60)} min · `
-    + "headline is the typical value (half at or below); tap a tile for more · Frames/s and skipped cover the last 5 s, Detect the last 30 s.";
+    + "headline is the typical value (half at or below); tap a tile for more · Frames/s covers the last 5 s.";
 }
 function cameraLabel(streamId) {
   return state.streams.find((stream) => stream.stream_id === streamId)?.display_name || streamId;

@@ -171,7 +171,7 @@ class Ingest:
         self.counters: Counter = Counter()
         # Rule matcher; evaluated per observation of a logical track.
         self.alerts = None
-        # Performance collector (frame rates, detection delay); optional.
+        # Performance collector (frame rates); optional.
         self.performance = None
         self.frames_since_commit = 0
         self.stopping = threading.Event()
@@ -320,14 +320,13 @@ class Ingest:
             first_seen = None
             first_stamp, first_at, count = stamp, observed_at, 1
             first_frame = (context.get("frame_sequence"), context.get("source_frame_id"))
-            first_ingress = context.get("ingress_at")
             replay = [(obj, observed_at, stamp)]
             if key not in self.active:
                 seed = self.tentative.get(key)
                 if seed is None or observed_at - seed["last_at"] > self.gap:
                     seed = self.tentative[key] = {"stamp": stamp, "at": observed_at,
                                                   "count": 0, "peak": None, "frame": first_frame,
-                                                  "ingress": first_ingress, "attributes": [],
+                                                  "attributes": [],
                                                   "first": {"peak_confidence": confidence, **geometry}}
                 seed["count"] += 1
                 # Classifier output seen before admission is replayed, with its own
@@ -343,7 +342,7 @@ class Ingest:
                 del self.tentative[key]
                 first_stamp, first_at, count = seed["stamp"], seed["at"], seed["count"]
                 first_frame, confidence = seed["frame"], seed["peak"]
-                first_ingress, first_seen = seed["ingress"], seed["first"]
+                first_seen = seed["first"]
                 replay = seed["attributes"]
             self.conn.execute(
                 """INSERT INTO tracks (stream_id, tracking_session_id, history_generation,
@@ -368,7 +367,7 @@ class Ingest:
                     "stream_id": stream_id, "tracker_id": tracker_id, "class_label": label,
                     "first_observed_utc": first_stamp, "observation_count": 0,
                     "peak_confidence": confidence, "confidence_freshness": FRESHNESS,
-                    "first_at": first_at, "first_ingress_at": first_ingress,
+                    "first_at": first_at,
                     # What the rules saw on the first sighting, for time to alert.
                     "first_seen": first_seen or {"peak_confidence": confidence, **geometry},
                 }
