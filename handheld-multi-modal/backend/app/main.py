@@ -1245,15 +1245,16 @@ def _live_events(request: Request, class_labels: tuple[str, ...],
                     prioritize=prioritize),
             }))
         batch.append(_alert_payload(state, conn))
-    batch.append(_event("telemetry", {"stream_id": None, **state.telemetry.snapshot()}))
-    batch.append(_event("performance", {"stream_id": None, **_performance(state)}))
+    telemetry = state.telemetry.snapshot()
+    batch.append(_event("telemetry", {"stream_id": None, **telemetry}))
+    batch.append(_event("performance", {"stream_id": None, **_performance(state, telemetry)}))
     return batch
 
 
-def _performance(state) -> dict:
+def _performance(state, telemetry: dict | None = None) -> dict:
     """KPI snapshot for the enabled cameras, with host memory from telemetry."""
     streams = [s["stream_id"] for s in state.cfg["streams"] if s.get("enabled", True)]
-    return state.performance.snapshot(streams, state.telemetry.snapshot())
+    return state.performance.snapshot(streams, telemetry or state.telemetry.snapshot())
 
 
 def _alert_payload(state, conn: sqlite3.Connection) -> str:
@@ -1308,8 +1309,8 @@ def _latency(state, match_id: str | None) -> dict | None:
         "image_ready": base.get("image_at"),
     }
     detected = base["detected_at"]
-    # Decoded frame of the first sighting to the alert, on the host wall clock; only
-    # for alerts raised on appearance (a dwell or later zone entry waits on purpose).
+    # First published detection to the alert, on the host wall clock; only for
+    # alerts raised on appearance (a dwell or later zone entry waits on purpose).
     time_to_alert = base.get("time_to_alert")
     return {"detected_at": detected,
             "time_to_alert": None if time_to_alert is None else round(time_to_alert, 3),

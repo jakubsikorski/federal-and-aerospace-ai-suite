@@ -4206,23 +4206,28 @@ function renderPerformance() {
       if (box.children[part].textContent !== text) box.children[part].textContent = text;
     });
   });
-  const rows = Object.entries(snapshot.cameras || {}).map(([streamId, camera]) => {
-    const row = document.createElement("tr"); row.dataset.health = camera.health;
-    for (const text of [cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health,
-      camera.processed_fps == null ? "—" : String(camera.processed_fps)]) {
-      const cell = document.createElement("td"); cell.textContent = text; row.append(cell);
-    }
-    return row;
-  });
+  const rows = Object.entries(snapshot.cameras || {}).map(([streamId, camera]) => [camera.health,
+    cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health,
+    camera.processed_fps == null ? "—" : String(camera.processed_fps)]);
   const open = tiles.find((tile) => tile.id === state.kpiOpen);
   // A live region: write only on change so it is not re-announced every second.
   const explain = open ? open.label + ": " + open.title.replaceAll("\n", " · ") : "";
   $("kpi-explain").hidden = !open;
   if ($("kpi-explain").textContent !== explain) $("kpi-explain").textContent = explain;
-  $("camera-performance").tBodies[0].replaceChildren(...rows);
-  $("camera-performance").hidden = !rows.length;
-  $("perf-note").textContent = `Measured by the Handheld over the last ${Math.round(snapshot.window_seconds / 60)} min · `
+  // Rebuilt only when a value changes, not on every 1 Hz refresh.
+  const table = $("camera-performance"), key = JSON.stringify(rows);
+  if (table.dataset.rows !== key) {
+    table.dataset.rows = key;
+    table.tBodies[0].replaceChildren(...rows.map(([health, ...cells]) => {
+      const row = document.createElement("tr"); row.dataset.health = health;
+      row.append(...cells.map((text) => { const cell = document.createElement("td"); cell.textContent = text; return cell; }));
+      return row;
+    }));
+  }
+  table.hidden = !rows.length;
+  const note = `Measured by the Handheld over the last ${Math.round(snapshot.window_seconds / 60)} min · `
     + "headline is the typical value (half at or below); tap a tile for more · Frames/s covers the last 5 s.";
+  if ($("perf-note").textContent !== note) $("perf-note").textContent = note;
 }
 function cameraLabel(streamId) {
   return state.streams.find((stream) => stream.stream_id === streamId)?.display_name || streamId;

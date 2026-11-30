@@ -918,6 +918,8 @@ def main():
                 if ([...$('kpi-grid').children, $('view-resources'), $('view-performance')].some(el => el.getBoundingClientRect().height < 44)) return "performance touch target under 44px";
                 const camRows = [...$('camera-performance').tBodies[0].rows].map(row => [...row.cells].map(cell => cell.textContent).join('|'));
                 if (camRows.join(',') !== 'Camera 1|Live|29.8,Camera 2|Live|22.5,Camera 3|Offline|—' || $('camera-performance').tBodies[0].rows[2].dataset.health !== 'offline') return "camera table: " + camRows;
+                const camRow = $('camera-performance').tBodies[0].rows[0]; renderPerformance();
+                if ($('camera-performance').tBodies[0].rows[0] !== camRow) return "unchanged camera table rebuilt on refresh";
                 if (!$('perf-note').textContent.includes('typical value') || $('perf-note').textContent.includes('95th')) return "performance note: " + $('perf-note').textContent;
                 // Service tiles: the headline is always the Handheld value.
                 const svcTiles = () => [...$('service-grid').children];
