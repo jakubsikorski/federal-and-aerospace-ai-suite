@@ -382,27 +382,27 @@ grade the values against targets.
      camera image.
    - **Spoken answer** - from the end of your spoken question to the first sound of the
      answer. Only voice questions asked with **Audio on** are counted.
-   - **Smooth cameras** - cameras that keep up with their frame rate without skipping
-     frames or detecting late.
+   - **Smooth cameras** - cameras whose frames are processed as fast as they arrive,
+     without skipping frames or detecting late.
    - **Answer speed** - approximate words per second while the answer is written (**~**
      means approximate). It shows exact tokens per second once Chat Q&A reports them.
    - **Peak memory** - the highest host memory use.
 
-   Each tile shows the typical value: half of the measurements are at or below it. Until
-   there are at least five measurements the value reads **—**, and the line below it says
-   what to do (for example **Ask by voice with Audio on**) or shows **Not enough data yet**
-   with the count so far.
+   Each tile shows the typical value: half of the measurements are at or below it. A value
+   appears after the first measurement, with the count below it. Until then the value reads
+   **—**, and the line below it says what to do (for example **Ask by voice with Audio on**).
 3. **Explanation** - tap a tile to see what it measures, the value that 95% of measurements
-   are at or below, and, for **Spoken answer**, the typical time of each stage. Tap the tile
+   are at or below (once there are 20), and, for **Spoken answer**, the typical time of each stage. Tap the tile
    again to hide it.
 4. **Services** - one tile each for Chat Q&A, Audio Analyzer (speech to text), and Text To
    Speech: how soon the first words appear, how much faster than real time speech is
    transcribed, and how soon a spoken answer is ready. The console measures these itself, so
    they include any time spent waiting for the service. A tile reads **Not available yet**
-   until the console has timed a request, and **Not enough data yet** for the first few.
+   until the console has timed a request.
    Open **Details** for the typical and 95% values and, once a service reports its own
    measurements, a **Reported by** line with them (since that service started).
-5. **Cameras** - frames per second (processed / camera), skipped frames, and detection time
+5. **Cameras** - frames per second (**29.8 of 30** means 29.8 processed of the 30 received
+   from the camera), skipped frames, and detection time
    for each camera over the last 30 seconds. **Health** reads **Smooth**, **Dropping
    frames** (more than 10% skipped), **Delayed** (detection over 400 ms), **Measuring**, or
    **Offline**.
@@ -410,7 +410,7 @@ grade the values against targets.
 The same measurements appear where you are already looking:
 
 - **Video badge** - detection time and frames per second for the selected camera, such as
-  **Detect 120 ms · 29.8/30 fps**. It starts with the reason when a camera is not smooth.
+  **Detect 120 ms · 29.8 of 30 fps**. It starts with the reason when a camera is not smooth.
 - **Under the answer** - after a spoken answer, **Answered aloud in 2.4 s** shows the time to
   the first sound; open it to see the listening, hearing, thinking, and speaking stages. Typed
   questions show **First words in 640 ms**.

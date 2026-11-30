@@ -3167,7 +3167,7 @@ def test_performance_frame_rates_drops_health_and_session_reset():
 
     def frame(frames_in, frames_out, session="s1", **extra):
         perf.frame("cam1", {"tracking_session_id": session, "frame_sequence": frames_out,
-                            "frames_in": frames_in, "source_fps": 30.0, "pipeline_ms": 40.0,
+                            "frames_in": frames_in, "pipeline_ms": 40.0,
                             "ingress_at": 4999.9, **extra})
 
     frame(30, 30)
@@ -3205,17 +3205,20 @@ def test_performance_frame_rates_drops_health_and_session_reset():
     assert [c[1:] for c in perf.cameras["cam1"].counts] == [(1, 1), (None, 2)]
 
 
-def test_performance_caps_rate_is_only_a_fallback_and_cameras_are_evicted():
+def test_performance_frame_rate_is_what_the_camera_sends_and_cameras_are_evicted():
     from app.performance import MAX_CAMERAS, Performance
 
     clock = [0.0]
     perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
-    # The camera advertises 30 fps but sends 24, and all 24 are processed.
+    # The stream header says 30 fps but the camera sends 24, and all 24 are
+    # processed: the rate is measured from received frames, never the header.
     for second in range(4):
         clock[0] = second
         perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 24 * second,
                            "frames_in": 24 * second, "source_fps": 30.0})
-    assert perf.snapshot(["cam"])["cameras"]["cam"]["health"] == "smooth"
+    camera = perf.snapshot(["cam"])["cameras"]["cam"]
+    assert (camera["health"], camera["ingress_fps"], camera["processed_fps"]) == ("smooth", 24.0, 24.0)
+    assert "source_fps" not in camera
     for index in range(MAX_CAMERAS + 1):
         clock[0] = 10 + index
         perf.frame(f"c{index}", {"tracking_session_id": "s", "frame_sequence": 1})
@@ -3224,32 +3227,38 @@ def test_performance_caps_rate_is_only_a_fallback_and_cameras_are_evicted():
 
 
 def test_performance_camera_delayed_uses_fixed_limit():
-    from app.performance import DELAYED_SECONDS, MIN_SAMPLES, Performance
+    from app.performance import DELAYED_SECONDS, P95_MIN_SAMPLES, Performance
 
     clock = [0.0]
     perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
 
     def run(delay):
         perf.cameras.clear()
-        for second in range(MIN_SAMPLES + 1):
+        for second in range(P95_MIN_SAMPLES):
             clock[0] = 1000.0 * delay + second
             perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 30 * second,
-                               "frames_in": 30 * second, "source_fps": 30.0,
-                               "ingress_at": 5000.0 - delay})
+                               "frames_in": 30 * second, "ingress_at": 5000.0 - delay})
         return perf.snapshot(["cam"])["cameras"]["cam"]
 
     assert DELAYED_SECONDS == 0.4
     assert run(0.3)["health"] == "smooth"
+    perf.cameras.clear()
+    for second in range(P95_MIN_SAMPLES - 1):
+        clock[0] = 9000.0 + second
+        perf.frame("cam", {"tracking_session_id": "s", "frame_sequence": 30 * second,
+                           "frames_in": 30 * second, "ingress_at": 5000.0 - 0.5})
+    assert perf.snapshot(["cam"])["cameras"]["cam"]["health"] == "smooth", "too few samples for p95"
     late = run(0.5)
     assert (late["health"], late["reason"]) == ("delayed", "Detection delay over 400 ms"), late
 
 
-def test_performance_status_needs_samples_and_has_no_targets():
-    from app.performance import Performance, summary
+def test_performance_values_show_from_one_sample_and_have_no_targets():
+    from app.performance import P95_MIN_SAMPLES, Performance, summary
 
     assert summary([])["status"] == "no_data"
-    assert summary([0.1] * 4)["status"] == "insufficient"
-    assert summary([0.1] * 18 + [2.0] * 2)["status"] == "info"
+    one = summary([0.3])
+    assert (one["status"], one["p50"], one["p95"]) == ("info", 0.3, None), one
+    assert P95_MIN_SAMPLES == 20 and summary([0.1] * 18 + [2.0])["p95"] is None, "p95 of 19 is the max"
     assert summary([0.1] * 18 + [2.0] * 2)["p95"] == 2.0
     clock = [0.0]
     perf = Performance(clock=lambda: clock[0])
@@ -3268,7 +3277,7 @@ def test_performance_status_needs_samples_and_has_no_targets():
     perf.answer_streamed(0.5, 2.5, "one two three four five six seven eight nine ten")
     perf.answer_streamed(0.4, 0.5, "too short to time")
     speed = perf.snapshot([])["kpis"]["answer_speed"]
-    assert (speed["last"], speed["count"], speed["status"]) == (5.0, 1, "insufficient"), speed
+    assert (speed["last"], speed["p50"], speed["count"], speed["status"]) == (5.0, 5.0, 1, "info"), speed
     assert speed["approximate"] and speed["unit"] == "words/s"
     assert perf.snapshot([])["kpis"]["services"]["chat"]["first_words"]["last"] == 0.4
     # No KPI carries a target or a pass/fail status.
@@ -3315,14 +3324,14 @@ def test_voice_marks_are_validated_and_time_the_spoken_answer():
 
     body = asyncio.run(check())
     voice = body["kpis"]["spoken_answer"]
-    assert (voice["count"], voice["p50"], voice["p95"], voice["status"]) == (5, 2.6, 3.5, "info"), voice
+    assert (voice["count"], voice["p50"], voice["p95"], voice["status"]) == (5, 2.6, None, "info"), voice
     assert voice["stages"] == {"listening": 1.5, "hear": 0.3, "think": 0.4, "speak": 0.2}
     assert voice["acknowledged_p50"] == 0.7 and voice["untimed"] == 1
     assert body["cameras"] == {"cam1": {"health": "no_data"}}, "disabled cameras are not listed"
 
 
 def test_service_call_recorders_derive_rates_and_stay_bounded():
-    from app.performance import MAX_SAMPLES, MIN_SAMPLES, Performance
+    from app.performance import MAX_SAMPLES, P95_MIN_SAMPLES, Performance
 
     clock = [0.0]
     perf = Performance(clock=lambda: clock[0])
@@ -3338,22 +3347,20 @@ def test_service_call_recorders_derive_rates_and_stay_bounded():
     perf.asr_call(0.5, 2.0)
     perf.tts_call(0.4, 2.0)
     one = services()
-    # One sample is recorded but never presented as a typical value.
-    assert one["asr"]["rtfx"]["status"] == "insufficient" and one["asr"]["rtfx"]["count"] == 1
-    assert one["tts"]["request_seconds"]["status"] == "insufficient"
+    # One call is enough for a value; the 95th percentile needs P95_MIN_SAMPLES.
+    assert one["asr"]["rtfx"]["status"] == "info" and one["asr"]["rtfx"]["count"] == 1
+    assert one["tts"]["request_seconds"]["p50"] == 0.4 and one["tts"]["request_seconds"]["p95"] is None
     assert (one["asr"]["rtfx"]["last"], one["asr"]["request_seconds"]["last"]) == (4.0, 0.5)
     assert (one["tts"]["rtf"]["last"], one["tts"]["request_seconds"]["last"]) == (0.2, 0.4)
-    for _ in range(MIN_SAMPLES - 1):
+    perf.answer_streamed(0.8, 2.0, "one two")
+    chat = services()["chat"]["first_words"]
+    assert (chat["status"], chat["p50"], chat["count"]) == ("info", 0.8, 1), "one answer is enough"
+    for _ in range(P95_MIN_SAMPLES - 1):
         perf.asr_call(0.5, 2.0)
         perf.tts_call(0.4, 2.0)
-        perf.answer_streamed(0.8, 2.0, "one two")
     done = services()
     assert done["asr"]["rtfx"]["status"] == "info" and done["asr"]["rtfx"]["p50"] == 4.0
     assert done["tts"]["rtf"]["p95"] == 0.2 and done["tts"]["request_seconds"]["p50"] == 0.4
-    assert done["chat"]["first_words"]["status"] == "insufficient", "four answers are too few"
-    perf.answer_streamed(0.8, 2.0, "one two")
-    chat = services()["chat"]["first_words"]
-    assert (chat["status"], chat["p50"], chat["count"]) == ("info", 0.8, 5)
     for entry in (done["chat"]["first_words"], done["asr"]["rtfx"], done["asr"]["request_seconds"],
                   done["tts"]["rtf"], done["tts"]["request_seconds"]):
         assert entry["source"] == "handheld" and entry["unit"] and "target" not in entry, entry

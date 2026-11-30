@@ -694,10 +694,6 @@ class CropCandidates:
                 context.update(ingress_timing(stamp, time.monotonic_ns()))
             else:
                 messages.append((message, data))
-        info = frame.video_info()
-        fps_n, fps_d = getattr(info, "fps_n", 0), getattr(info, "fps_d", 0)
-        if isinstance(fps_n, int) and isinstance(fps_d, int) and fps_n > 0 and fps_d > 0:
-            context["source_fps"] = round(fps_n / fps_d, 3)
         for message, data in messages:
             if isinstance(data, dict) and ("objects" in data or "resolution" in data):
                 objects.extend(data.get("objects") or [])

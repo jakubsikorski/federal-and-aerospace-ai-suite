@@ -8,7 +8,8 @@ approximate answer speed, peak memory and the Handheld's own view of
 service calls (speech recognition, speech synthesis, first words). Every store is bounded and every
 call is a few dictionary operations under one lock, so recording never slows
 ingest, inference or playback. Values are described, never judged: there are
-no targets and no pass/fail, and fewer than MIN_SAMPLES is never typical.
+no targets and no pass/fail. A value shows from the first sample; the 95th
+percentile only from P95_MIN_SAMPLES, because below that it is just the maximum.
 """
 from __future__ import annotations
 
@@ -23,12 +24,12 @@ CAMERA_WINDOW_SECONDS = 30.0
 FPS_WINDOW_SECONDS = 5.0
 OFFLINE_SECONDS = 5.0
 MAX_SAMPLES = 2000
-MIN_SAMPLES = 5
+# Nearest-rank p95 of fewer than 20 samples is the largest sample.
+P95_MIN_SAMPLES = 20
 MAX_CAMERAS = 64
 # Camera health is an operating state, not a KPI target: a camera that keeps
 # up drops almost nothing and detects within a fraction of a second.
 MAX_DROP_PERCENT = 10.0
-MIN_SOURCE_RATIO = 0.9
 DELAYED_SECONDS = 0.4
 VOICE_STAGES = ("listening", "hear", "think", "speak")
 VOICE_OUTCOMES = ("spoken", "blocked", "failed")
@@ -62,17 +63,18 @@ class Window:
 
 
 def _status(count: int) -> str:
-    return "no_data" if not count else "insufficient" if count < MIN_SAMPLES else "info"
+    return "info" if count else "no_data"
 
 
 def summary(values: list[float], digits: int = 3) -> dict:
-    """Last, p50, p95 (nearest rank) and count. Status says only whether there
-    are enough samples to show a typical value: no_data, insufficient or info."""
+    """Last, p50, p95 (nearest rank) and count. Status is no_data or info; p95
+    is None until there are P95_MIN_SAMPLES samples."""
     if not values:
         return {"last": None, "p50": None, "p95": None, "count": 0, "status": "no_data"}
     ordered = sorted(values)
     return {"last": round(values[-1], digits), "p50": round(_percentile(ordered, 50), digits),
-            "p95": round(_percentile(ordered, 95), digits), "count": len(values),
+            "p95": (round(_percentile(ordered, 95), digits)
+                    if len(values) >= P95_MIN_SAMPLES else None), "count": len(values),
             "status": _status(len(values))}
 
 
@@ -87,7 +89,6 @@ class Camera:
         self.counts: deque = deque(maxlen=MAX_SAMPLES)
         self.pipeline = Window(CAMERA_WINDOW_SECONDS)
         self.delay = Window(CAMERA_WINDOW_SECONDS)
-        self.source_fps = None
         self.last = None
 
 
@@ -137,9 +138,6 @@ class Performance:
             while len(camera.counts) > 1 and camera.counts[1][0] <= now - FPS_WINDOW_SECONDS:
                 camera.counts.popleft()
             camera.last = now
-            source_fps = _number(context.get("source_fps"))
-            # RTSP caps can report 0/1 or a clock rate; only plausible rates are compared.
-            camera.source_fps = source_fps if source_fps and 1 <= source_fps <= 240 else None
             pipeline_ms = _number(context.get("pipeline_ms"))
             if pipeline_ms is not None and pipeline_ms >= 0:
                 camera.pipeline.add(pipeline_ms / 1000, now)
@@ -235,18 +233,15 @@ class Performance:
             health, reason = "starting", "Measuring"
         elif drop is not None and drop > MAX_DROP_PERCENT:
             health, reason = "dropping", f"{drop:.0f}% of decoded frames skipped"
-        elif (ingress is None and camera.source_fps
-              and processed < MIN_SOURCE_RATIO * camera.source_fps):
-            # Advertised caps rates can overstate what a camera sends, so they are
-            # only a fallback when the ingress counter is missing.
-            health, reason = "dropping", "Processing slower than the camera"
-        elif delay["status"] == "info" and delay["p95"] > DELAYED_SECONDS:
+        elif delay["p95"] is not None and delay["p95"] > DELAYED_SECONDS:
             health, reason = "delayed", "Detection delay over 400 ms"
         else:
             health, reason = "smooth", None
         rounded = lambda value: None if value is None else round(value, 1)  # noqa: E731
-        return {"health": health, "reason": reason, "source_fps": rounded(camera.source_fps),
-                "ingress_fps": rounded(ingress), "processed_fps": rounded(processed),
+        # Ingress counts frames decoded from the MediaMTX stream, so it is what the
+        # camera really delivered, not the frame rate written in its stream header.
+        return {"health": health, "reason": reason, "ingress_fps": rounded(ingress),
+                "processed_fps": rounded(processed),
                 "drop_percent": rounded(drop), "pipeline_seconds": pipeline,
                 "detection_delay_seconds": delay}
 

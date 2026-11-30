@@ -1583,8 +1583,10 @@ function startLatency(current) {
 }
 const CAMERA_HEALTH = {smooth: "Smooth", starting: "Measuring", dropping: "Dropping frames", delayed: "Delayed",
   offline: "Offline", no_data: "No frames"};
-// Detection delay p50 only once there are enough samples to call it typical.
-const typicalDelay = (camera) => enoughSamples(camera?.detection_delay_seconds) ? camera.detection_delay_seconds.p50 : null;
+const typicalDelay = (camera) => hasValue(camera?.detection_delay_seconds) ? camera.detection_delay_seconds.p50 : null;
+// "29.8 of 30": frames/s processed of frames/s received from the camera via MediaMTX.
+const cameraFps = (camera) => camera.processed_fps == null ? null
+  : camera.processed_fps + (camera.ingress_fps != null ? " of " + camera.ingress_fps : "");
 // The selected camera's detection delay and frame rate, then the browser's video delay.
 function renderVideoBadge() {
   const badge = $("latency-badge");
@@ -1595,7 +1597,7 @@ function renderVideoBadge() {
     if (camera.health !== "smooth") parts.push(CAMERA_HEALTH[camera.health] || camera.health);
     const delay = typicalDelay(camera);
     if (delay != null) parts.push("Detect " + perfSeconds(delay));
-    if (camera.processed_fps != null) parts.push(camera.processed_fps + (camera.source_fps ? "/" + camera.source_fps : "") + " fps");
+    if (camera.processed_fps != null) parts.push(cameraFps(camera) + " fps");
   }
   if (state.videoDelayText) parts.push(state.videoDelayText);
   badge.textContent = parts.join(" · ");
@@ -4037,10 +4039,10 @@ function perfSeconds(seconds) {
   if (seconds == null) return "—";
   return seconds < 1 ? Math.round(seconds * 1000) + " ms" : seconds.toFixed(1) + " s";
 }
-// Values are described, never judged: no targets, no pass/fail. A summary is
-// "info" once it has enough samples (MIN_SAMPLES in performance.py) to show a
-// typical value; fewer is never shown as typical.
-const enoughSamples = (summary) => summary?.status === "info" && summary.p50 != null;
+// Values are described, never judged: no targets, no pass/fail. A value shows
+// from the first sample; p95 is null until there are enough samples
+// (P95_MIN_SAMPLES in performance.py), so the 95% line appears later.
+const hasValue = (summary) => summary?.status === "info" && summary.p50 != null;
 
 function setTelemetryView(view) {
   state.telemetryView = view;
@@ -4058,7 +4060,7 @@ $("view-performance").onclick = () => setTelemetryView("performance");
 // service queue and loopback). Values the services report through Metrics
 // Manager (state.telemetry.services, cumulative since the service started)
 // only add a line to Details, so the headline never jumps when they appear.
-const svcTypical = (s) => "Typical " + perfSeconds(s.p50) + " · 95% at or below " + perfSeconds(s.p95);
+const svcTypical = (s) => "Typical " + perfSeconds(s.p50) + (s.p95 != null ? " · 95% at or below " + perfSeconds(s.p95) : "");
 const svcPercent = (v) => v.toFixed(1) + "%";
 // headline: the Handheld summary shown; text: the headline sentence;
 // lines: extra Handheld lines; reported: [service key, words, formatter].
@@ -4069,12 +4071,13 @@ const SERVICE_TILES = [
     reported: [["ttft_seconds", "model first token", perfSeconds], ["queue_wait_seconds", "queue wait", perfSeconds],
       ["error_rate_percent", "errors", svcPercent]]},
   {id: "asr", label: "Audio Analyzer", standard: "RTFx", headline: "rtfx",
-    text: (s) => "Speech heard " + s.p50.toFixed(1) + "x faster than real time",
-    lines: (h) => enoughSamples(h.request_seconds) ? ["Call time: " + svcTypical(h.request_seconds).toLowerCase()] : [],
+    text: (s) => s.p50 >= 1 ? "Speech heard " + s.p50.toFixed(1) + "x faster than real time"
+      : "Speech heard slower than real time (" + s.p50.toFixed(1) + "x)",
+    lines: (h) => hasValue(h.request_seconds) ? ["Call time: " + svcTypical(h.request_seconds).toLowerCase()] : [],
     reported: [["rtfx", "model-only speed", (v) => v.toFixed(1) + "x"], ["error_rate_percent", "errors", svcPercent]]},
   {id: "tts", label: "Text To Speech", standard: "TTFA · RTF", headline: "request_seconds",
     text: (s) => "Voice ready in " + perfSeconds(s.p50),
-    lines: (h) => [svcTypical(h.request_seconds)].concat(enoughSamples(h.rtf)
+    lines: (h) => [svcTypical(h.request_seconds)].concat(hasValue(h.rtf)
       ? ["Takes " + h.rtf.p50.toFixed(2) + " s per second of speech (RTF)"] : []),
     reported: [["time_to_first_audio_seconds", "model time to first audio", perfSeconds],
       ["rtf", "RTF", (v) => v.toFixed(2)], ["error_rate_percent", "errors", svcPercent]]},
@@ -4109,17 +4112,15 @@ function renderServices() {
   const snapshot = state.performance, minutes = Math.round((snapshot?.window_seconds || 300) / 60);
   SERVICE_TILES.forEach((spec, index) => {
     const handheld = snapshot?.kpis?.services?.[spec.id], head = handheld?.[spec.headline];
-    const shown = !head?.count ? "missing" : enoughSamples(head) ? "ok" : "few";
+    const shown = hasValue(head) ? "ok" : "missing";
     const box = grid.children[index];
     box.dataset.state = shown;
-    box.querySelector("strong").textContent = shown === "ok" ? spec.text(head)
-      : shown === "few" ? "Not enough data yet" : "Not available yet";
+    box.querySelector("strong").textContent = shown === "ok" ? spec.text(head) : "Not available yet";
     const lines = [];
     if (shown === "ok") lines.push(...spec.lines(handheld));
     if (head?.count) {
       lines.push(`Measured by the Handheld (last ${minutes} min, ${head.count} request${head.count === 1 ? "" : "s"}), `
-        + "including time waiting in the service queue"
-        + (shown === "few" ? "; a typical value shows after a few requests" : ""));
+        + "including time waiting in the service queue");
     }
     lines.push(reportedLine(spec));
     box.querySelector("ul").replaceChildren(...lines.map((text) => {
@@ -4139,27 +4140,27 @@ function renderPerformance() {
     return;
   }
   const {time_to_alert: alert, spoken_answer: voice, cameras, answer_speed: speed, memory} = kpis;
-  // Headline: the typical (p50) value once there are enough samples. A word
-  // joiner (U+2060) keeps "/s" with its unit if a narrow tile wraps the value.
-  const typicalValue = (summary) => enoughSamples(summary) ? perfSeconds(summary.p50) : "—";
-  const typicalDetail = (summary, noun, empty) => enoughSamples(summary) ? `typical, ${summary.count} ${noun}`
-    : summary.count ? `Not enough data yet · ${summary.count} ${noun}` : empty;
-  const spread = (summary) => enoughSamples(summary) ? "\n95% at or below " + perfSeconds(summary.p95) : "";
+  // Headline: the typical (p50) value from the first sample. A word joiner
+  // (U+2060) keeps "/s" with its unit if a narrow tile wraps the value.
+  const typicalValue = (summary) => hasValue(summary) ? perfSeconds(summary.p50) : "—";
+  const typicalDetail = (summary, one, many, empty) => !hasValue(summary) ? empty
+    : summary.count === 1 ? `from 1 ${one}` : `typical, ${summary.count} ${many}`;
+  const spread = (summary) => summary.p95 != null ? "\n95% at or below " + perfSeconds(summary.p95) : "";
   const stages = Object.entries(voice.stages || {}).filter(([, value]) => value != null)
     .map(([name, value]) => titleCase(name) + " " + perfSeconds(value)).join(", ");
   const worst = Object.entries(snapshot.cameras || {}).find(([, camera]) => camera.reason && camera.health !== "starting");
   const chatSpeed = state.telemetry?.services?.chat?.metrics?.decode_tokens_per_second;
-  // Exact tokens/s replaces ~words/s once the service has counted enough requests.
+  // Exact tokens/s replaces ~words/s as soon as the service reports it.
   const decodeReady = ["ok", "stale"].includes(chatSpeed?.state) && (chatSpeed.p50 ?? chatSpeed.value) != null
-    && (chatSpeed.count == null || chatSpeed.count >= 5);
+    && chatSpeed.count !== 0;
   const decodeValue = decodeReady ? chatSpeed.p50 ?? chatSpeed.value : null;
   const tiles = [
     {id: "alert", label: "Time to alert", value: typicalValue(alert),
-      detail: typicalDetail(alert, "alerts",
+      detail: typicalDetail(alert, "alert", "alerts",
         "No alerts yet" + (alert.detection_delay_p50 != null ? " · detect " + perfSeconds(alert.detection_delay_p50) : "")),
       title: "Camera frame decoded to alert raised, for alerts raised when the object first appears." + spread(alert)},
     {id: "voice", label: "Spoken answer", value: typicalValue(voice),
-      detail: typicalDetail(voice, "answers", "Ask by voice with Audio on"),
+      detail: typicalDetail(voice, "answer", "answers", "Ask by voice with Audio on"),
       title: "End of your spoken question to the first sound of the answer." + spread(voice)
         + (stages ? "\nTypical stages: " + stages : "")
         + (voice.acknowledged_p50 != null ? "\nAcknowledged after " + perfSeconds(voice.acknowledged_p50) : "")
@@ -4168,14 +4169,13 @@ function renderPerformance() {
       value: cameras.running ? `${cameras.smooth} of ${cameras.running}` : "—",
       detail: worst ? cameraLabel(worst[0]) + ": " + worst[1].reason
         : cameras.running ? "All cameras keeping up" : "No camera is sending frames",
-      title: "Smooth: no more than 10% of frames skipped, keeping up with the camera, detection delay under 400 ms."},
+      title: "Smooth: no more than 10% of the frames received from the camera skipped, detection delay under 400 ms."},
     decodeValue != null
       ? {id: "speed", label: "Answer speed", value: (chatSpeed.state === "stale" ? "◷ " : "") + decodeValue.toFixed(1) + " tokens/\u2060s",
         detail: "Reported by Chat Q&A (since it started)",
         title: "Decode tokens per second reported by Chat Q&A, typical since it started."}
-      : {id: "speed", label: "Answer speed", value: enoughSamples(speed) ? "~" + speed.p50 + " words/\u2060s" : "—",
-        detail: enoughSamples(speed) ? "Approximate: words, not tokens"
-          : speed.count ? "Not enough data yet" : "Ask a question",
+      : {id: "speed", label: "Answer speed", value: hasValue(speed) ? "~" + speed.p50 + " words/\u2060s" : "—",
+        detail: hasValue(speed) ? "Approximate: words, not tokens" : "Ask a question",
         title: "Approximate: streamed words per second, not model tokens. Exact tokens/s after the Chat Q&A update."},
     {id: "memory", label: "Peak memory", value: memory.status === "info" && memory.peak != null ? Math.round(memory.peak) + "%" : "—",
       detail: memory.last == null ? "Waiting for readings" : "Now " + Math.round(memory.last) + "% of host RAM",
@@ -4202,7 +4202,7 @@ function renderPerformance() {
   });
   const rows = Object.entries(snapshot.cameras || {}).map(([streamId, camera]) => {
     const row = document.createElement("tr"); row.dataset.health = camera.health; row.title = camera.reason || "";
-    const fps = camera.processed_fps == null ? "—" : camera.processed_fps + (camera.source_fps ? " / " + camera.source_fps : "");
+    const fps = cameraFps(camera) ?? "—";
     for (const text of [cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health, fps,
       camera.drop_percent == null ? "—" : camera.drop_percent + "%", perfSeconds(typicalDelay(camera))]) {
       const cell = document.createElement("td"); cell.textContent = text; row.append(cell);

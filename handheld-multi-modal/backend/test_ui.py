@@ -881,22 +881,23 @@ def main():
                 const hhFull = () => hhServices(hh(.8, 1.2, 12, 'info', 's'), [hh(.5, .9, 12, 'info', 's'), hh(4.2, 5, 12, 'info', 'x')], [hh(.4, .6, 12, 'info', 's'), hh(.3, .4, 12, 'info', 'ratio')]);
                 state.performance = {version:1, window_seconds:300, kpis:{
                   time_to_alert:{p50:.25, p95:.35, count:12, status:'info', unit:'s', detection_delay_p50:.12},
-                  spoken_answer:{p50:2.1, p95:2.9, count:2, status:'insufficient', unit:'s', stages:{}, acknowledged_p50:null, untimed:1},
+                  spoken_answer:{p50:2.1, p95:null, count:2, status:'info', unit:'s', stages:{}, acknowledged_p50:null, untimed:1},
                   cameras:{smooth:1, running:2, status:'info'},
                   answer_speed:{p50:9.5, p95:11, count:6, status:'info', unit:'words/s', approximate:true},
                   memory:{last:41, peak:52, count:30, unit:'%', status:'info'},
                   services: hhFull()},
-                  cameras:{cam1:{health:'smooth', reason:null, source_fps:30, processed_fps:29.8, drop_percent:0, detection_delay_seconds:{p50:.12, count:30, status:'info'}},
-                           cam2:{health:'dropping', reason:'25% of decoded frames skipped', source_fps:30, processed_fps:22.5, drop_percent:25, detection_delay_seconds:{p50:.2, count:2, status:'insufficient'}}}};
+                  cameras:{cam1:{health:'smooth', reason:null, ingress_fps:30, processed_fps:29.8, drop_percent:0, detection_delay_seconds:{p50:.12, count:30, status:'info'}},
+                           cam2:{health:'dropping', reason:'25% of decoded frames skipped', ingress_fps:30, processed_fps:22.5, drop_percent:25, detection_delay_seconds:{p50:.2, count:2, status:'info'}}}};
                 renderPerformance();
-                if ($('latency-badge').textContent !== 'Detect 120 ms · 29.8/30 fps' || !$('latency-badge').classList.contains('show')) return "camera badge: " + $('latency-badge').textContent;
+                if ($('latency-badge').textContent !== 'Detect 120 ms · 29.8 of 30 fps' || !$('latency-badge').classList.contains('show')) return "camera badge: " + $('latency-badge').textContent;
                 state.telemetry = {metrics: [], services: undefined};
                 setTelemetryView('performance');
                 const perfTiles = [...$('kpi-grid').children].map(tile => tile.textContent.replaceAll('\u2060', ''));
                 if (!perfShown('performance-view') || perfShown('telemetry-grid') || perfTiles.length !== 5) return "performance view not shown";
                 // Headline is the typical value; nothing is judged against a target.
                 if (!perfTiles[0].includes('250 ms') || !perfTiles[0].includes('typical, 12 alerts') || perfTiles[0].includes('350 ms')) return "time to alert tile: " + perfTiles[0];
-                if (!perfTiles[1].includes('Not enough data yet') || perfTiles[1].includes('2.1 s')) return "too few samples shown as typical: " + perfTiles[1];
+                // A value shows from the first sample; the 95% line waits for enough samples.
+                if (!perfTiles[1].includes('2.1 s') || !perfTiles[1].includes('typical, 2 answers') || /not enough/i.test(perfTiles.join(' '))) return "first samples not shown: " + perfTiles[1];
                 if (!perfTiles[2].includes('1 of 2') || !perfTiles[2].includes('Camera 2: 25% of decoded frames skipped')) return "camera tile: " + perfTiles[2];
                 if (!perfTiles[3].includes('~9.5 words/s') || !perfTiles[3].includes('Approximate: words, not tokens') || perfTiles[3].includes('First words')) return "speed tile: " + perfTiles[3];
                 if (!perfTiles[4].includes('52%') || !perfTiles[4].includes('Now 41% of host RAM')) return "memory tile: " + perfTiles[4];
@@ -917,7 +918,8 @@ def main():
                 if (!$('kpi-explain').hidden) return "tile explanation not closed";
                 if ([...$('kpi-grid').children, $('view-resources'), $('view-performance')].some(el => el.getBoundingClientRect().height < 44)) return "performance touch target under 44px";
                 if ($('camera-performance').tBodies[0].rows.length !== 2 || $('camera-performance').tBodies[0].rows[1].dataset.health !== 'dropping') return "camera table";
-                if ($('camera-performance').tBodies[0].rows[0].cells[4].textContent !== '120 ms' || $('camera-performance').tBodies[0].rows[1].cells[4].textContent !== '—') return "detect with too few samples shown as typical";
+                if ($('camera-performance').tBodies[0].rows[0].cells[4].textContent !== '120 ms' || $('camera-performance').tBodies[0].rows[1].cells[4].textContent !== '200 ms') return "detect column";
+                if ($('camera-performance').tBodies[0].rows[0].cells[2].textContent !== '29.8 of 30' || $('camera-performance').tBodies[0].rows[1].cells[2].textContent !== '22.5 of 30') return "frames/s must be processed of received: " + $('camera-performance').tBodies[0].rows[0].cells[2].textContent;
                 if (!$('perf-note').textContent.includes('typical value') || $('perf-note').textContent.includes('95th')) return "performance note: " + $('perf-note').textContent;
                 // Service tiles: the headline is always the Handheld value.
                 const svcTiles = () => [...$('service-grid').children];
@@ -953,8 +955,8 @@ def main():
                 if (!speedTile.includes('21.4 tokens/s') || !speedTile.includes('Reported by Chat Q&A (since it started)') || speedTile.includes('words/s')) return "exact tokens/s should replace words/s: " + speedTile;
                 state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s', 'stale'); renderPerformance();
                 if (!$('kpi-grid').children[3].textContent.replaceAll('\u2060', '').includes('◷ 21.4 tokens/s')) return "stale tokens/s not marked: " + $('kpi-grid').children[3].textContent;
-                state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s', 'ok', {count: 2}); renderPerformance();
-                if (!$('kpi-grid').children[3].textContent.replaceAll('\u2060', '').includes('~9.5 words/s')) return "two service requests replaced words/s: " + $('kpi-grid').children[3].textContent;
+                state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s', 'ok', {count: 0}); renderPerformance();
+                if (!$('kpi-grid').children[3].textContent.replaceAll('\u2060', '').includes('~9.5 words/s')) return "zero service requests replaced words/s: " + $('kpi-grid').children[3].textContent;
                 state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s'); renderPerformance();
                 if (svcTiles().some((tile, i) => tile !== svcNodes[i] || tile.querySelector('details') !== svcDetails[i] || !svcDetails[i].open)) return "service refresh rebuilt tiles or closed Details";
                 const svcSummary = svcTiles()[0].querySelector('summary');
@@ -963,12 +965,14 @@ def main():
                 if (getComputedStyle(svcSummary, '::before').content === 'none') return "Details has no disclosure marker";
                 if ($('performance-view').scrollWidth > $('performance-view').clientWidth) return "performance view scrolls sideways";
                 if ($('kpi-grid').children.length !== 5) return "service tiles leaked into KPI grid";
-                // Too few samples (below the minimum, or none) is never a typical value.
-                hhShow(hhServices(hh(.8, .8, 2, 'insufficient', 's'), [hh(null, null, 0, 'no_data', 's'), hh(null, null, 0, 'no_data', 'x')], [hh(.4, .4, 4, 'insufficient', 's'), hh(.3, .3, 4, 'insufficient', 'ratio')]));
+                // The first requests already show a value; only the 95% line waits.
+                hhShow(hhServices(hh(.8, null, 1, 'info', 's'), [hh(null, null, 0, 'no_data', 's'), hh(null, null, 0, 'no_data', 'x')], [hh(.4, null, 4, 'info', 's'), hh(.3, null, 4, 'info', 'ratio')]));
                 const hhFew = svcText();
-                if ([0, 2].some(i => !hhFew[i].includes('Not enough data yet')) || hhFew.some(text => /First words in|faster than real time|Voice ready in|Typical /.test(text))) return "too few samples shown as a value: " + hhFew;
+                if (!hhFew[0].includes('First words in 800 ms') || !hhFew[2].includes('Voice ready in 400 ms') || hhFew.some(text => /95%|not enough/i.test(text))) return "first requests not shown: " + hhFew;
                 if (!hhFew[1].includes('Not available yet') || hhFew[1].includes('Measured by the Handheld')) return "no requests must read Not available yet: " + hhFew[1];
-                if (!hhFew[0].includes('(last 5 min, 2 requests)') || !hhFew[0].includes('a typical value shows after a few requests') || svcJudged()) return "too few samples details: " + hhFew[0];
+                hhShow(hhServices(hh(.8, null, 1, 'info', 's'), [hh(5, null, 1, 'info', 's'), hh(.47, null, 1, 'info', 'x')], [hh(.4, null, 1, 'info', 's'), hh(.3, null, 1, 'info', 'ratio')]));
+                if (!svcText()[1].includes('Speech heard slower than real time (0.5x)') || svcText()[1].includes('faster')) return "rtfx below 1 must not read faster: " + svcText()[1];
+                if (!hhFew[0].includes('(last 5 min, 1 request)') || svcJudged()) return "first request details: " + hhFew[0];
                 // No performance snapshot yet.
                 hhShow(undefined);
                 if (svcText().some(text => !text.includes('Not available yet') || text.includes('Measured by the Handheld'))) return "snapshot without services must say Not available yet: " + svcText();
@@ -2037,9 +2041,9 @@ def main():
                     services:{chat:{first_words:{p50:1.2, p95:2.1, count:18, status:"info"}},
                       asr:{request_seconds:{p50:.9, p95:1.3, count:14, status:"info"}, rtfx:{p50:2, p95:3, count:14, status:"info"}},
                       tts:{request_seconds:{p50:.4, p95:.7, count:20, status:"info"}, rtf:{p50:.3, p95:.4, count:20, status:"info"}}}},
-                    cameras:{cam1:{health:"smooth", source_fps:30, processed_fps:29.8, drop_percent:0, detection_delay_seconds:delay},
-                             cam2:{health:"dropping", reason:"25% of decoded frames skipped", source_fps:30, processed_fps:22.5, drop_percent:25, detection_delay_seconds:slow},
-                             cam4:{health:"smooth", source_fps:30, processed_fps:30, drop_percent:0, detection_delay_seconds:delay}}};
+                    cameras:{cam1:{health:"smooth", ingress_fps:30, processed_fps:29.8, drop_percent:0, detection_delay_seconds:delay},
+                             cam2:{health:"dropping", reason:"25% of decoded frames skipped", ingress_fps:30, processed_fps:22.5, drop_percent:25, detection_delay_seconds:slow},
+                             cam4:{health:"smooth", ingress_fps:30, processed_fps:30, drop_percent:0, detection_delay_seconds:delay}}};
                   selectCamera("cam1"); state.kpiOpen = "voice"; setTelemetryView("performance");
                 })()''') + ')')
                 time.sleep(0.3)
