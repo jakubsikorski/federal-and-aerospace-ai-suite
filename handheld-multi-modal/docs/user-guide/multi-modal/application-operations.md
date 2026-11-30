@@ -111,7 +111,7 @@ tools/startup-timing/timing.sh compare startup-timings/<older run dir> startup-t
 ```
 
 Everything else (more detail with `--explain`, adding timing to other apps, how to read
-"unavailable") is in [`tools/startup-timing/README.md`](../../tools/startup-timing/README.md).
+"unavailable") is in [`tools/startup-timing/README.md`](../../../tools/startup-timing/README.md).
 
 ## Readiness Check
 
@@ -190,7 +190,7 @@ To swap the detector model:
 - **A model card shows Starting** — the service has not answered yet; on the first start it may
   still be downloading or converting its model (up to 90 minutes).
 - **Startup fails behind a proxy** — include `localhost,127.0.0.1` in `no_proxy` and `NO_PROXY`;
-  see [Configuring the Proxy](deploy-applications.md#optional-configuring-the-proxy).
+  see [Configuring the Proxy](install-multimodal.md#optional-configuring-the-proxy).
 
 ## Tests
 
