@@ -527,12 +527,26 @@ class TestHandheldMake(unittest.TestCase):
             env = dict(os.environ)
             env.pop("STARTUP_TIMING_DIR", None)
             result = subprocess.run([
-                "make", "--no-print-directory", "demo-up", "INNER_MAKE=true", "CONFIRM=yes",
+                "make", "--no-print-directory", "demo-up", "INNER_MAKE=true", "CONFIRM=yes", "TIMING=yes",
                 f"ASSET_ROOT={root / 'run'}",
             ], cwd=REPO, env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("Report:", result.stdout)
             self.assertTrue((root / "run/startup-timings/latest/report.md").exists())
+            plain = subprocess.run([
+                "make", "--no-print-directory", "demo-up", "INNER_MAKE=true", "CONFIRM=yes",
+                f"ASSET_ROOT={root / 'plain'}",
+            ], cwd=REPO, env=env, text=True, capture_output=True)
+            self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
+            self.assertIn("Startup finished after", plain.stdout)
+            self.assertIn("TIMING=yes", plain.stdout)
+            self.assertNotIn("Report:", plain.stdout)
+            self.assertFalse((root / "plain/startup-timings").exists())
+            failing = subprocess.run([
+                "make", "--no-print-directory", "demo-up", "INNER_MAKE=false", "CONFIRM=yes",
+            ], cwd=REPO, env=env, text=True, capture_output=True)
+            self.assertNotEqual(failing.returncode, 0)
+            self.assertIn("Startup failed after", failing.stdout)
             dry = subprocess.run([
                 "make", "--no-print-directory", "-n", "demo-up", f"ASSET_ROOT={root / 'dry'}",
             ], cwd=REPO, env=env, text=True, capture_output=True)
@@ -591,7 +605,7 @@ esac
                     "make", "--no-print-directory", "demo-up-run",
                     *(f"-o{target}" for target in ("preflight", "licenses", "container-images",
                                                    "asset-permissions", "setup")),
-                    "RENDER_GID=123", "ACCEL_GID=456",
+                    "RENDER_GID=123", "ACCEL_GID=456", "TIMING=yes",
                 ], cwd=REPO, env=env, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("Report:", result.stdout)

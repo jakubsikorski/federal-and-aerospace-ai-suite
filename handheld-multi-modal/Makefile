@@ -54,8 +54,7 @@ help:
 	@echo 'Deploy with the demo camera feeds'
 	@echo '  make demo-prereq      prereq + download and prepare the demo videos'
 	@echo '  make demo-up          Start the application with looping demo cameras'
-	@echo '                        Report: ASSET_ROOT/startup-timings/latest/report.md'
-	@echo '                        Compare: tools/startup-timing/timing.sh compare <older run dir> startup-timings/latest'
+	@echo '                        TIMING=yes also writes ASSET_ROOT/startup-timings/latest/report.md'
 	@echo '  make demo-mission     Optional: load examples/demo-mission-packet.pdf'
 	@echo
 	@echo 'Operate'
@@ -96,10 +95,12 @@ help:
 SETUP_NOTE := The stock Model Download installs its UV and pip dependencies on every start (internet required).
 MODEL_NOTE := The first start downloads several GB of models; later starts use the cache.
 
-# The timing tool is vendored in this application (tools/startup-timing). Without it every
-# timing call is a no-op and the start runs unchanged.
+# The timing tool is vendored in this application (tools/startup-timing). Unless TIMING=yes, or
+# when the tool is missing, every timing call is a no-op and the start runs unchanged.
+# TIMING=yes (make up/demo-up) writes a startup timing report; off by default.
+TIMING ?= no
 TIMING_CLI := $(CURDIR)/tools/startup-timing/timing.sh
-timing = if [[ -f "$(TIMING_CLI)" ]]; then source "$(TIMING_CLI)"; else timed() { if [[ $$1 == --service ]]; then shift 2; fi; shift 2; "$$@"; }; timing_begin() { echo -; }; timing_end() { :; }; timing_cached() { :; }; fi
+timing = if [[ $(TIMING) == yes && -f "$(TIMING_CLI)" ]]; then source "$(TIMING_CLI)"; else timed() { if [[ $$1 == --service ]]; then shift 2; fi; shift 2; "$$@"; }; timing_begin() { echo -; }; timing_end() { :; }; timing_cached() { :; }; fi
 # Command that runs the real startup graph inside the timing wrapper.
 INNER_MAKE ?= make
 
@@ -302,13 +303,12 @@ model-downloader-up:
 # downloads with their licenses, and asks to accept them. CONFIRM=yes skips the
 # question. Runs before anything is pulled.
 licenses:
-	# Not timed: the time a person takes to read and accept the licenses is not startup work.
-	CONFIRM="$(CONFIRM)" python3 scripts/license_notice.py $(if $(DEMO_FEEDS),--demo)
+	@CONFIRM="$(CONFIRM)" python3 scripts/license_notice.py $(if $(DEMO_FEEDS),--demo)
 
 container-images:
-	@if [[ -f "$(TIMING_CLI)" ]]; then $(TIMING_CLI) pull -- \
+	@if [[ $(TIMING) == yes && -f "$(TIMING_CLI)" ]]; then $(TIMING_CLI) pull -- \
 	  $(if $(DEMO_FEEDS),$(COMPOSE),$(ASSET_COMPOSE)) --profile assets config --images $(IMAGE_SERVICES); \
-	else echo 'startup timing tool not found; Compose pulls missing images while starting'; fi
+	else echo 'Compose pulls missing images while starting'; fi
 
 # Chat Q&A, Whisper and SpeechT5 download their own models on first start.
 prereq: preflight licenses container-images asset-permissions detector-model
@@ -504,12 +504,18 @@ if [[ -n $$backend_stale ]]; then $(backend_stale_warning); fi
 $(if $(DEMO_FEEDS),printf 'Demo cameras live: $(CAMERA_IDS)\n',printf 'No cameras yet: add one in the console under Cameras\n')
 endef
 
-# up/demo-up run the real graph (up-run/demo-up-run) inside the timing wrapper.
-# The wrapper line uses a literal `make`, so `make -n up` only prints it.
-# licenses run before the timing wrapper: the time a person takes to accept them is not startup time.
+# up/demo-up run the real graph (up-run/demo-up-run). TIMING=yes runs it inside the startup timing
+# wrapper, which writes a per-service report; without it nothing but the shell's own clock is used
+# and the start ends with one line of text. The wrapper line uses a literal `make`, so `make -n up`
+# only prints it. Licenses are accepted before the wrapper: reading them is not startup time.
 demo-up: DEMO_FEEDS := yes
 up demo-up: licenses
-	@$(if $(wildcard $(TIMING_CLI)),$(TIMING_CLI) run --name $@ -- )$(INNER_MAKE) --no-print-directory $@-run
+	@$(if $(and $(filter yes,$(TIMING)),$(wildcard $(TIMING_CLI))),$(TIMING_CLI) run --name $@ -- $(INNER_MAKE) --no-print-directory $@-run,start=$$SECONDS
+	code=0
+	$(INNER_MAKE) --no-print-directory $@-run || code=$$?
+	printf '\nStartup %s after %dm %02ds. For a per-service report: make $@ TIMING=yes\n' \
+	  "$$([[ $$code == 0 ]] && echo finished || echo failed)" "$$(((SECONDS - start) / 60))" "$$(((SECONDS - start) % 60))"
+	exit "$$code")
 
 # prereq's detector-model and demo-videos run inside start_application, after
 # the model services start, so both downloads overlap.

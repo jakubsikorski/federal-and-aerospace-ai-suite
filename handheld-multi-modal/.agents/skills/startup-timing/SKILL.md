@@ -7,6 +7,8 @@ description: "Use when adding startup or bring-up timing to an application (make
 
 # Startup timing
 
+In Handheld the report is opt-in: `make up TIMING=yes` or `make demo-up TIMING=yes`; without it the start only prints its total time.
+
 Tool: `handheld-multi-modal/tools/startup-timing/`, vendored inside the Handheld application so it ships with every install (Python 3.11+, stdlib only; full docs in its `README.md`).
 It times the steps of a startup command and writes a human-readable report. No config file needed.
 **It is meant to be copied into other applications.** In this repository the source of truth is the Handheld copy; examples below use `tools/startup-timing/` relative to the application root. Keep it self-contained: it must not

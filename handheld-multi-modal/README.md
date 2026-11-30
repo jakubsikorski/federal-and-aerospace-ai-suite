@@ -98,8 +98,8 @@ make demo-mission  # optional: load the example mission from examples/
 make               # list all commands (status, stop, check, tests, ...)
 ```
 
-Each `make up` or `make demo-up` writes a timing report; open
-`ASSET_ROOT/startup-timings/latest/report.md`. See
+`make up` and `make demo-up` end with the total startup time. Add `TIMING=yes` to also write a
+per-service timing report, `ASSET_ROOT/startup-timings/latest/report.md`. See
 [Startup Timing Reports](docs/user-guide/application-operations.md#startup-timing-reports);
 the engine is documented in [`tools/startup-timing`](tools/startup-timing/README.md) and
 Handheld's optional titles and log rules are in [`startup-timing.toml`](startup-timing.toml).

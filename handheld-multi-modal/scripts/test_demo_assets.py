@@ -374,7 +374,7 @@ def main():
     # Licenses are shown and accepted before the timing wrapper (so reading them is not startup time)
     # and before anything is pulled; demo starts add the videos.
     for target, demo in (('up', False), ('demo-up', True)):
-        plan = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), target],
+        plan = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), target, 'TIMING=yes'],
                               capture_output=True, text=True).stdout
         assert plan.index('scripts/license_notice.py') < plan.index('timing.sh run'), 'licenses must precede the timed start'
         assert ('license_notice.py --demo' in plan) == demo
@@ -382,9 +382,12 @@ def main():
         assert 'license_notice' not in plan, 'the timed graph must not prompt'
     # The public targets only wrap the real graph with the timing runner; a dry run creates nothing.
     wrapper_root = root / 'wrapper-dry-run'
-    wrapper = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), 'up', f'ASSET_ROOT={wrapper_root}'],
+    wrapper = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), 'up', 'TIMING=yes', f'ASSET_ROOT={wrapper_root}'],
                              check=True, capture_output=True, text=True).stdout
-    assert 'timing.sh' in wrapper and not wrapper_root.exists()
+    assert 'timing.sh run' in wrapper and not wrapper_root.exists()
+    plain_up = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), 'up'],
+                              check=True, capture_output=True, text=True).stdout
+    assert 'timing.sh' not in plain_up, 'the default start must not depend on the timing tool'
     print('PASS: stock job request, atomic installation, cached reuse, corruption/failed-job rejection, timeout cancellation, video integrity, Make dry-run safety/full-stack failure cleanup, separate device groups, interrupted Chat export recovery, committed example mission packet not auto-loaded, localhost-only bindings')
 
 

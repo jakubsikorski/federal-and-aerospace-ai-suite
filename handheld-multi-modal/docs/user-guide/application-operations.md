@@ -87,8 +87,14 @@ without restarting. Tracked configuration is not modified.
 
 ## Startup Timing Reports
 
-Run `make up` or `make demo-up`. When it finishes (also after a failed start), a short
-summary is printed with the report path. Open
+`make up` and `make demo-up` end with one line: `Startup finished after 29m 06s` (or `failed after`).
+That needs nothing but the shell. For a per-service breakdown, add `TIMING=yes`:
+
+```bash
+make demo-up TIMING=yes
+```
+
+When it finishes (also after a failed start), a short summary is printed with the report path. Open
 `ASSET_ROOT/startup-timings/latest/report.md`.
 
 The report answers "what took so long?": a headline naming the kind of work that took longest (for example container
