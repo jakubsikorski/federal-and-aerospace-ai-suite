@@ -43,7 +43,7 @@ shell function through it disables `set -e` inside that function. For a function
   work that took longest (with its share of the run), the next one, and the busiest service.
 - **Time by activity:** one row per kind of work (the step *group*, e.g. container image
   downloads, model downloads, builds, readiness waits), longest first. Parallel steps of the same
-  kind are counted once, so "13 image downloads: 21m, 15 GB at about 12 MB/s" is one row, not
+  kind are counted once, so "Container image downloads: 21m" is one row, not
   thirteen overlapping ones. This is where "most of the time was downloads" shows up.
 - **Time by service:** one row per service, busiest first: time, share and biggest cost. Steps in a
   parallel batch (three or more steps of one kind running together, such as image pulls that share
@@ -56,7 +56,7 @@ shell function through it disables `set -e` inside that function. For a function
   partial report that names the failed step. Commands, environment variables and output are never stored.
 
 Pick group names that say what kind of work it is (`container_download`, `model_download`,
-`build`, `readiness`): they become the *Time by activity* rows. The `pull` command records image sizes, which adds size and speed. Tag steps with the service that owns them (`timed --service db ...`); steps without one are
+`build`, `readiness`): they become the *Time by activity* rows. Tag steps with the service that owns them (`timed --service db ...`); steps without one are
 grouped as *Shared setup*. Write labels for a reader: "Download model neural-chat-7b", not a log
 phrase. The console summary at the end of a run shows the top five services.
 
@@ -135,14 +135,13 @@ dagger in the report, nested under a recorded step of the same service when it f
 stores raw logs. Rules: `service`, `pattern`, `action` (`start`, `close`, `skip`, `close_or_skip`),
 `key`, `group`, `label`; see `handheld-multi-modal/startup-timing.toml`. `[ready_patterns]` closes
 open phases when the service says it is ready. A missing end marker is reported as unavailable.
-`timing.sh pull -- <cmd listing images>` (plugin, `[image_services]`, `[pull]`; `max_parallel` defaults to 4) pulls missing images
-in parallel and times each. Disable the log reading with `--no-logs`.
+Disable the log reading with `--no-logs`.
 
 ## Layout
 
 `timing.sh` (helpers and CLI), `timing.py` (entry point), `startup_timing/`: `journal.py`
 (recorder), `report.py` (build/normalise `report.json`), `render.py` (Markdown, console),
-`compare.py`, `config.py`, `logmarkers.py` and `images.py` (plugins), `cli.py`. Copy the whole
+`compare.py`, `config.py`, `logmarkers.py` (plugin), `cli.py`. Copy the whole
 `tools/startup-timing` directory into the application that uses it. In this repository the
 copy lives inside the Handheld application so it ships with every install; the Makefile
 runs without timing if the directory is missing.

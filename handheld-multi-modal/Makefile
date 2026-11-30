@@ -305,10 +305,12 @@ model-downloader-up:
 licenses:
 	@CONFIRM="$(CONFIRM)" python3 scripts/license_notice.py $(if $(DEMO_FEEDS),--demo)
 
+# Pulls only images that are missing (offline restarts need no network), in one Compose
+# command that pulls in parallel. Same with and without TIMING=yes.
 container-images:
-	@if [[ $(TIMING) == yes && -f "$(TIMING_CLI)" ]]; then $(TIMING_CLI) pull -- \
-	  $(if $(DEMO_FEEDS),$(COMPOSE),$(ASSET_COMPOSE)) --profile assets config --images $(IMAGE_SERVICES); \
-	else echo 'Compose pulls missing images while starting'; fi
+	@$(timing)
+	timed --service shared container_download 'Download missing container images' \
+	  $(if $(DEMO_FEEDS),$(COMPOSE),$(ASSET_COMPOSE)) --profile assets pull --policy missing --ignore-buildable --quiet $(IMAGE_SERVICES)
 
 # Chat Q&A, Whisper and SpeechT5 download their own models on first start.
 prereq: preflight licenses container-images asset-permissions detector-model

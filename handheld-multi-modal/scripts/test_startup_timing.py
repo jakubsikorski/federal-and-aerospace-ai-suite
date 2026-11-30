@@ -18,7 +18,7 @@ sys.path.insert(0, str(SHARED))
 TIMING = SHARED / "timing.py"
 HELPERS = SHARED / "timing.sh"
 
-from startup_timing import compare, config, images, journal, logmarkers, render, report  # noqa: E402
+from startup_timing import compare, config, journal, logmarkers, render, report  # noqa: E402
 from startup_timing import cli  # noqa: E402
 
 HANDHELD = config.load(REPO / "startup-timing.toml")
@@ -365,27 +365,6 @@ class TestLogPlugin(unittest.TestCase):
         self.assertIn("Docker inspection unavailable", data["warnings"][0])
 
 
-class TestImages(unittest.TestCase):
-    def test_cached_images_not_pulled_and_backend_not_pulled(self):
-        with tempfile.TemporaryDirectory() as temporary, \
-                patch.dict(os.environ, STARTUP_TIMING_DIR=temporary), \
-                patch.object(images.subprocess, "check_output",
-                             return_value="intel/chatqna:1\nb:2\nintel/chatqna:1\nhandheld/backend:dev\n"):
-            def command(args, **_kwargs):
-                code = 1 if args[:3] == ["docker", "image", "inspect"] and args[-1] == "b:2" else 0
-                return subprocess.CompletedProcess(args, code, stdout="250000000\n")
-            with patch.object(images.subprocess, "run", side_effect=command) as run:
-                self.assertEqual(images.pull_images(HANDHELD, ["docker", "compose", "config", "--images"]), 0)
-            pulls = [call.args[0] for call in run.call_args_list if call.args[0][1] == "pull"]
-            self.assertEqual(pulls, [["docker", "pull", "b:2"]])
-            steps = journal.read_steps(Path(temporary) / "events.jsonl")
-        self.assertEqual({s["status"] for s in steps}, {"ok", "cached"})
-        pulled = next(s for s in steps if s["status"] == "ok")
-        self.assertEqual((pulled["group"], pulled["bytes"]), ("container_download", 250000000))
-        self.assertEqual(next(s for s in steps if s["status"] == "cached")["service"], "chatqna")
-        self.assertIn("b:2 (250 MB)", render.markdown(build([dict(pulled, offset=0.0)])))
-
-
 class TestReviewFixes(unittest.TestCase):
     def test_parent_keeps_time_its_children_do_not_cover(self):
         from startup_timing import services
@@ -437,23 +416,6 @@ class TestReviewFixes(unittest.TestCase):
             result = run_tool(script, temporary, "--output", "rel")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("After cd", Path(temporary, "rel", "latest", "report.md").read_text())
-
-    def test_image_pulls_are_capped_and_retried(self):
-        with tempfile.TemporaryDirectory() as temporary, \
-                patch.dict(os.environ, STARTUP_TIMING_DIR=temporary), \
-                patch.object(images.subprocess, "check_output", return_value="\n".join(f"i{n}:1" for n in range(9))), \
-                patch.object(images, "ThreadPoolExecutor", wraps=images.ThreadPoolExecutor) as pool:
-            attempts = []
-
-            def command(args, **_kwargs):
-                if args[1] == "pull":
-                    attempts.append(args[-1])
-                code = 1 if args[1] == "image" or (args[1] == "pull" and attempts.count(args[-1]) == 1) else 0
-                return subprocess.CompletedProcess(args, code, stdout="1\n")
-            with patch.object(images.subprocess, "run", side_effect=command):
-                self.assertEqual(images.pull_images({}, ["x"]), 0)
-        self.assertEqual(pool.call_args.kwargs["max_workers"], 4)
-        self.assertEqual(len(attempts), 18)  # every first pull failed, every retry worked
 
     def test_unwritable_report_root_still_runs_the_command(self):
         with tempfile.TemporaryDirectory() as temporary:

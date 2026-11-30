@@ -387,6 +387,14 @@ def main():
     assert 'timing.sh run' in wrapper and not wrapper_root.exists()
     plain_up = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), 'up'],
                               check=True, capture_output=True, text=True).stdout
+    # TIMING only adds measurement: the images pulled and the startup order are the same.
+    for target in ('container-images', 'detector-model'):
+        off = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), target],
+                             check=True, capture_output=True, text=True).stdout
+        on = subprocess.run(['make', '-n', '--no-print-directory', '-C', str(assets.REPO), target, 'TIMING=yes'],
+                            check=True, capture_output=True, text=True).stdout
+        strip = lambda text: [line for line in text.splitlines() if 'pull' in line or 'demo_assets' in line]
+        assert strip(off) == strip(on), f'{target} must not depend on TIMING'
     assert 'timing.sh' not in plain_up, 'the default start must not depend on the timing tool'
     print('PASS: stock job request, atomic installation, cached reuse, corruption/failed-job rejection, timeout cancellation, video integrity, Make dry-run safety/full-stack failure cleanup, separate device groups, interrupted Chat export recovery, committed example mission packet not auto-loaded, localhost-only bindings')
 

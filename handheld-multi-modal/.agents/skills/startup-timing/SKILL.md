@@ -83,7 +83,6 @@ Reports never store commands, environment or output.
 | `timing.sh run [--name N] [--config F] [--output DIR] [--explain] [--gantt] [--no-logs] -- CMD...` | run and report; exit code is CMD's; a report is written even on failure |
 | `timing.sh compare A B` | per-step deltas, sorted by size; A/B are report.json or run dirs |
 | `timing.sh render [--explain] [--gantt] REPORT.json\|DIR...` | rebuild report.md from report.json |
-| `timing.sh pull [--config F] -- CMD...` | Handheld plugin: parallel timed image pulls |
 
 ## Optional TOML (polish only)
 
@@ -108,8 +107,8 @@ of all timed steps (`--explain` adds per-section totals).
 
 1. State the headline: result (succeeded or FAILED with exit code and the failed step), total time,
    the service that took longest and its main cost. Quote the sentence the report already gives.
-2. Start with Time by activity: it says what kind of work dominated (for example container image
-   downloads at 73% of the run, with size and speed). Then walk the Time by service table. Shares can exceed 100% because services run in
+2. Start with Time by activity: it says what kind of work dominated
+   downloads at 73% of the run). Then walk the Time by service table. Shares can exceed 100% because services run in
    parallel; use the chart to say which ran at the same time.
 3. Steps without `--service` land in *Shared setup*. If that row is large, tag the steps with the
    service that owns them. A line under the table reports run time with no timed step running: a

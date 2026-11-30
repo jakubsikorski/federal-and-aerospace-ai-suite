@@ -79,28 +79,10 @@ description = "Prepares and publishes the demo video feeds."
 title = "Shared startup / host configuration"
 description = "Steps shared by multiple services."
 
-[image_services]
-"intel/model-download" = "model-downloader"
-"intel/chatqna" = "chatqna"
-"intel/audio-analyzer" = "audio-analyzer"
-"intel/text-to-speech" = "tts"
-"intel/dlstreamer-pipeline-server" = "dlsps"
-"intel/metrics-manager" = "metrics"
-"intel/alert-agent-service" = "alert-agent"
-"eclipse-mosquitto" = "mqtt"
-"coturn/coturn" = "coturn"
-"nginx" = "proxy"
-"python" = "backend"
-"bluenviron/mediamtx" = "mediamtx"
-"bluenviron/mediamtx:1.21.3-ffmpeg" = "demo-cameras"
-
 [report]
 directory = "startup-timings"
 root_env = "ASSET_ROOT"
 root_default = "."
-
-[pull]
-exclude_images = ["handheld/backend:dev"]
 
 [[log_rules]]
 service = "model-downloader"

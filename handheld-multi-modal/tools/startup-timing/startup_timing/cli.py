@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-"""Command line: run, begin, end, render, compare, pull."""
+"""Command line: run, begin, end, render, compare, summary."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -151,8 +151,6 @@ def parser():
     closing.add_argument("token")
     closing.add_argument("--code", type=int, default=0)
     closing.add_argument("--status", choices=("ok", "failed", "cached", "reused"))
-    pulling = sub.add_parser("pull", parents=[common], help="plugin: pull the images a command lists")
-    pulling.add_argument("command", nargs=argparse.REMAINDER)
     rendering = sub.add_parser("render", parents=[common, view], help="re-render report.md from report.json")
     rendering.add_argument("reports", type=Path, nargs="+")
     summing = sub.add_parser("summary", parents=[common], help="print the short, paste-ready summary of a run")
@@ -199,9 +197,6 @@ def main(argv=None):
     command = strip_separator(args.command)
     if not command:
         top.error("a command is required after --")
-    if args.action == "pull":
-        from .images import pull_images
-        return pull_images(load_config(args.config), command)
     return run(command, args.name, args.config, args.output, args.explain, args.gantt, not args.no_logs)
 
 
