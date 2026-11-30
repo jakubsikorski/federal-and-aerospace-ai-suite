@@ -65,8 +65,7 @@ source `edge-ai-libraries/microservices/metrics-manager/`. Compose service
 Chat Q&A, Audio Analyzer and Text To Speech are meant to expose these series;
 until the pinned images do, every one reads as `missing`. The one name table is
 `SERVICE_METRICS` at the top of `backend/app/telemetry.py`; a rename is a
-one-line change there (names from section 5 of
-`docs/user-guide/benchmarking/handheld-performance-kpi-plan.md`).
+one-line change there.
 
 - Chat: `chatqna_ttft_seconds`, `chatqna_queue_wait_seconds`,
   `chatqna_decode_tokens_per_second`, `chatqna_request_seconds` (histograms),
