@@ -992,8 +992,9 @@ def main():
                 const earlyTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
                 noteAnswerPlayback({kind:'answer'}, 'playing');
                 if (earlyTiming.done || earlyTiming.early == null) return "audio before text was dropped or ended the timing";
-                noteAnswerText(earlyTiming);
-                if (!earlyTiming.done || earlyTiming.outcome !== 'spoken' || earlyTiming.total == null) return "audio before text not timed: " + earlyTiming.outcome;
+                // The first sound ends the turn even though its text arrives later.
+                earlyTiming.early = earlyTiming.speechEnd + 1000; noteAnswerText(earlyTiming);
+                if (!earlyTiming.done || earlyTiming.outcome !== 'spoken' || earlyTiming.total !== 1000 || earlyTiming.stages.speak !== 0) return "audio before text not timed to its first sound: " + earlyTiming.total;
                 const savedAudio = state.audioOn; state.audioOn = false;
                 const offTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
                 state.audioOn = true; offTiming.firstText = perfNow - 500;
@@ -1813,7 +1814,7 @@ def main():
               window.eval(`(async()=>{
                 const original={postApi,submitAssistant,fetch:window.fetch,AudioContext:window.AudioContext,
                   getUserMedia:navigator.mediaDevices.getUserMedia};
-                let stops=0,closed=0,submitted=null,held=[],uploaded=false,cancels=0,stall=false;
+                let stops=0,closed=0,submitted=null,held=[],uploaded=false,cancels=0,stall=false,heardText='How many people?';
                 const assert=(ok,message)=>{if(!ok)throw Error(message);};
                 const node=()=>({connect(){},disconnect(){}});
                 class Context {
@@ -1836,7 +1837,7 @@ def main():
                     if(stall) return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError'))));
                     const bytes=await options.body.arrayBuffer(), view=new DataView(bytes);
                     assert(view.getUint32(24,true)===16000 && view.getUint16(22,true)===1,'not mono 16k WAV');
-                    uploaded=true;return new Response(JSON.stringify({data:{text:'How many people?'}}),{status:200});
+                    uploaded=true;return new Response(JSON.stringify({data:{text:heardText}}),{status:200});
                   };
                   state.assistantBusy=false; $('search-camera').value='cam2'; $('assistant-mode').value='auto';
                   $('voice-talk').click();
@@ -1868,6 +1869,11 @@ def main():
                   while(!voice.turn?.processor) await new Promise(resolve=>setTimeout(resolve,0));
                   await endVoice();
                   assert(held.at(-1)==='false' && cancels===1,'silent release held answer speech');
+                  heardText='  '; $('voice-talk').click();
+                  while(!voice.turn?.processor) await new Promise(resolve=>setTimeout(resolve,0));
+                  voice.turn.processor.onaudioprocess({inputBuffer:{getChannelData:()=>new Float32Array(4800).fill(.2)}});
+                  await endVoice();
+                  assert(state.answerTiming?.done && state.answerTiming.outcome==='failed','blank transcript left the voice timing pending');
                   return true;
                 } finally {
                   cancelVoice();postApi=original.postApi;submitAssistant=original.submitAssistant;

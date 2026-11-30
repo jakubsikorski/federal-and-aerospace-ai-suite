@@ -402,8 +402,8 @@ grade the values against targets.
    Open **Details** for the typical and 95% values and, once a service reports its own
    measurements, a **Reported by** line with them (since that service started).
 5. **Cameras** - frames per second (**29.8 of 30** means 29.8 processed of the 30 received
-   from the camera), skipped frames, and detection time
-   for each camera over the last 30 seconds. **Health** reads **Smooth**, **Dropping
+   from the camera) and skipped frames over the last 5 seconds, and detection time over the
+   last 30 seconds, for each camera. **Health** reads **Smooth**, **Dropping
    frames** (more than 10% skipped), **Delayed** (detection over 400 ms), **Measuring**, or
    **Offline**.
 
