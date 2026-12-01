@@ -2445,7 +2445,9 @@ function renderAlerts() {
     meta.textContent = incident.rule_name + " · " + incident.match_count + " sighting" + (incident.match_count === 1 ? "" : "s")
       // After Acknowledge the count restarts, so the span starts at the first new sighting.
       + " · " + shortTime(incident.counted_from_utc || incident.opened_utc) + (incident.match_count > 1 ? "–" + shortTime(incident.last_match_utc) : "")
-      + (key === "undelivered" || key === "retrying" ? " · " + label : "") + (speech ? " · " + speech : "");
+      + (key === "undelivered" || key === "retrying" ? " · " + label : "") + (speech ? " · " + speech : "")
+      // Visible, not only on hover: how soon this alert was raised (the KPI's value).
+      + (incident.latency?.time_to_alert != null ? " · raised in " + perfSeconds(incident.latency.time_to_alert) : "");
     meta.title = meta.textContent + (incident.last_error ? " · last error: " + incident.last_error : "");
     copy.append(title, meta);
     const actions = document.createElement("div");
@@ -2616,7 +2618,8 @@ async function endVoice(send=true) {
     $('voice-talk').textContent='Transcribing…'; $('voice-talk').disabled=true;
     voiceStatus('Transcribing…');
     const speechEnd=turn.speechEnd ?? endedAt;
-    timing=newAnswerTiming(true,{speechEnd,start:speechEnd,sent:performance.now()});
+    // Timed only if Audio was on when Talk was pressed.
+    timing=newAnswerTiming(true,{speechEnd,start:speechEnd,sent:performance.now(),audio:turn.audio});
     const response=await fetch('/api/voice/transcribe'+(state.audioOn?'?speak=true':''),{method:'POST',headers:{'content-type':'audio/wav'},
       body:pcmWav(turn.parts,turn.rate),signal:AbortSignal.any([turn.abort.signal,AbortSignal.timeout(70000)])});
     const body=await response.json();
@@ -2660,7 +2663,7 @@ async function beginVoice() {
   if(voice.turn) return;
   if(!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { voiceStatus('Microphone requires a trusted HTTPS connection. You can type your question.'); return; }
   if(state.assistantBusy) { voiceStatus('A question is running. Cancel question before starting another.'); return; }
-  const turn={version:++voice.version,parts:[],abort:new AbortController(),camera:$('search-camera').value || null,
+  const turn={version:++voice.version,audio:state.audioOn,parts:[],abort:new AbortController(),camera:$('search-camera').value || null,
     mode:$('assistant-mode').value,heard:false};
   voice.turn=turn;
   if(turn.camera==='all') turn.camera=null;
@@ -4099,11 +4102,12 @@ const SERVICE_TILES = [
 function reportedLine(spec) {
   const metrics = state.telemetry?.services?.[spec.id]?.metrics || {};
   const parts = spec.reported.flatMap(([key, words, fmt]) => {
-    const metric = metrics[key], value = metric?.p50 ?? metric?.value;
+    // The mean: a percentile from histogram buckets is only a bucket bound.
+    const metric = metrics[key], value = metric?.value;
     if (!metric || !["ok", "stale"].includes(metric.state) || value == null) return [];
     return [words + " " + (metric.state === "stale" ? "◷ " : "") + fmt(value)];
   });
-  return parts.length ? `Reported by ${spec.label} (since it started): ${parts.join(", ")}`
+  return parts.length ? `Reported by ${spec.label} (mean since it started): ${parts.join(", ")}`
     : `More detail after the ${spec.label} update`;
 }
 // Tiles are built once and updated in place so an open Details stays open
@@ -4153,21 +4157,24 @@ function renderPerformance() {
     return;
   }
   const {time_to_alert: alert, spoken_answer: voice, cameras, answer_speed: speed, memory} = kpis;
-  // Headline: the typical (p50) value from the first sample. A word joiner
-  // (U+2060) keeps "/s" with its unit if a narrow tile wraps the value.
+  // Headline: the typical (p50) value from the first sample; each tile says
+  // what its number is and over which window. A word joiner (U+2060) keeps
+  // "/s" with its unit if a narrow tile wraps the value.
+  const recent = `last ${Math.round(snapshot.window_seconds / 60)} min`;
   const typicalValue = (summary) => hasValue(summary) ? perfSeconds(summary.p50) : "—";
   const typicalDetail = (summary, one, many, empty) => !hasValue(summary) ? empty
-    : summary.count === 1 ? `from 1 ${one}` : `typical, ${summary.count} ${many}`;
+    : summary.count === 1 ? `From 1 ${one} · ${recent}` : `Typical of ${summary.count} ${many} · ${recent}`;
   const spread = (summary) => summary.p95 != null ? "\n95% at or below " + perfSeconds(summary.p95) : "";
   const stages = Object.entries(voice.stages || {}).filter(([, value]) => value != null)
     .map(([name, value]) => titleCase(name) + " " + perfSeconds(value)).join(", ");
   const rates = Object.values(snapshot.cameras || {}).map((camera) => camera.processed_fps).filter((fps) => fps != null);
   const low = Math.min(...rates), high = Math.max(...rates);
   const chatSpeed = state.telemetry?.services?.chat?.metrics?.decode_tokens_per_second;
-  // Exact tokens/s replaces ~words/s as soon as the service reports it.
-  const decodeReady = ["ok", "stale"].includes(chatSpeed?.state) && (chatSpeed.p50 ?? chatSpeed.value) != null
+  // Exact tokens/s replaces ~words/s as soon as the service reports it. The
+  // mean, not p50: a percentile from histogram buckets is only a bucket bound.
+  const decodeReady = ["ok", "stale"].includes(chatSpeed?.state) && chatSpeed.value != null
     && chatSpeed.count !== 0;
-  const decodeValue = decodeReady ? chatSpeed.p50 ?? chatSpeed.value : null;
+  const decodeValue = decodeReady ? chatSpeed.value : null;
   const tiles = [
     {id: "alert", label: "Time to alert", value: typicalValue(alert),
       detail: typicalDetail(alert, "alert", "alerts",
@@ -4181,18 +4188,20 @@ function renderPerformance() {
         + (voice.untimed ? `\n${voice.untimed} not timed (browser blocked audio or no answer heard)` : "")},
     {id: "cameras", label: "Camera frames/s",
       value: !rates.length ? "—" : low === high ? low + " fps" : `${low}–${high} fps`,
-      detail: cameras.live ? `${cameras.live} of ${cameras.total} cameras live` : "No camera is sending frames",
+      detail: cameras.live ? `Range · last 5 s · ${cameras.live} of ${cameras.total} cameras live` : "No camera is sending frames",
       title: "Frames each camera's pipeline processed per second, over the last 5 s."},
     decodeValue != null
       ? {id: "speed", label: "Answer speed", value: (chatSpeed.state === "stale" ? "◷ " : "") + decodeValue.toFixed(1) + " tokens/\u2060s",
-        detail: "Reported by Chat Q&A (since it started)",
-        title: "Decode tokens per second reported by Chat Q&A, typical since it started."}
+        detail: "Mean · reported by Chat Q&A since it started",
+        title: "Decode tokens per second reported by Chat Q&A, the mean since it started."}
       : {id: "speed", label: "Answer speed", value: hasValue(speed) ? "~" + speed.p50 + " words/\u2060s" : "—",
-        detail: hasValue(speed) ? "Approximate: words, not tokens" : "Ask a question",
+        detail: hasValue(speed) ? `Typical · ${recent} · words, not tokens` : "Ask a question",
         title: "Approximate: streamed words per second, not model tokens. Exact tokens/s after the Chat Q&A update."},
     {id: "memory", label: "Peak memory", value: memory.status === "info" && memory.peak != null ? Math.round(memory.peak) + "%" : "—",
-      detail: memory.last == null ? "Waiting for readings" : "Now " + Math.round(memory.last) + "% of host RAM",
-      title: "Highest host memory use in the window."},
+      detail: memory.last == null ? "Waiting for readings"
+        : `Peak · ${recent} · ` + (memory.now != null ? "now " + Math.round(memory.now) : "last known " + Math.round(memory.last)) + "% of host RAM",
+      title: "Highest host memory use in the window, sampled every second."
+        + (memory.now == null && memory.last != null ? " The latest reading is unavailable, so the last known value is shown." : "")},
   ];
   // Built once and updated in place, so focus and taps survive the 1 Hz refresh.
   const grid = $("kpi-grid");
@@ -4232,8 +4241,7 @@ function renderPerformance() {
     }));
   }
   table.hidden = !rows.length;
-  const note = `Measured by the Handheld over the last ${Math.round(snapshot.window_seconds / 60)} min · `
-    + "headline is the typical value (half at or below); tap a tile for more · Frames/s covers the last 5 s.";
+  const note = "Measured by the Handheld · typical is the middle value (half at or below) · tap a tile for more.";
   if ($("perf-note").textContent !== note) $("perf-note").textContent = note;
 }
 function cameraLabel(streamId) {
@@ -4456,6 +4464,7 @@ let assistantAbort = null;
 async function cancelQuestion() {
   ++assistantRequestVersion; voice.version++;
   assistantAbort?.abort(); assistantAbort = null;
+  if (state.answerTiming && !state.answerTiming.done) finishAnswerTiming(state.answerTiming, "cancelled");
   stopPlayback();
   $('voice-cancel').disabled = true;
   try { state.speech=await postApi('/api/voice/cancel', {}, {signal:AbortSignal.timeout(5000)}); }

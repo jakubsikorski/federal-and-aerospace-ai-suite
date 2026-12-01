@@ -3165,8 +3165,9 @@ def test_performance_camera_frame_rate_session_reset_and_eviction():
     clock = [100.0]
     perf = Performance(clock=lambda: clock[0], wall=lambda: 5000.0)
 
-    def frame(frames, session="s1"):
-        perf.frame("cam1", {"tracking_session_id": session, "frame_sequence": frames})
+    def frame(frames, session="s1", produced=None):
+        perf.frame("cam1", {"tracking_session_id": session, "frame_sequence": frames,
+                            "observed_at": clock[0] if produced is None else produced})
 
     frame(30)
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "starting"
@@ -3178,6 +3179,16 @@ def test_performance_camera_frame_rate_session_reset_and_eviction():
     assert snap["cameras"] == {"cam1": {"health": "live", "processed_fps": 24.0},
                                "cam2": {"health": "no_data"}}, snap["cameras"]
     assert snap["kpis"]["cameras"] == {"live": 1, "total": 2}
+    # 5 s of frames at 24 fps (producer time) delivered within one second is still 24 fps.
+    base = clock[0] + 20
+    for step in range(121):
+        clock[0] = base + step / 120
+        frame(1000 + step, session="burst", produced=base - 5 + step / 24)
+    assert perf.snapshot(["cam1"])["cameras"]["cam1"]["processed_fps"] == 24.0
+    # A long gap between frames measures afresh rather than averaging over it.
+    clock[0] += 1
+    frame(2000, session="burst", produced=base + 30)
+    assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "starting"
     # A restarted pipeline counts from 1 again: no negative rate.
     clock[0] += 1
     frame(1, session="s2")
@@ -3188,7 +3199,7 @@ def test_performance_camera_frame_rate_session_reset_and_eviction():
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "offline"
     for index in range(MAX_CAMERAS + 1):
         clock[0] = 200 + index
-        perf.frame(f"c{index}", {"tracking_session_id": "s", "frame_sequence": 1})
+        perf.frame(f"c{index}", {"tracking_session_id": "s", "frame_sequence": 1, "observed_at": clock[0]})
     assert len(perf.cameras) == MAX_CAMERAS and f"c{MAX_CAMERAS}" in perf.cameras
     assert "cam1" not in perf.cameras, "the longest-silent camera makes room"
 
@@ -3208,13 +3219,20 @@ def test_performance_values_show_from_one_sample_and_have_no_targets():
         return {"metrics": [{"id": "memory_used_percent", "state": state,
                              "value": value, "sampled_utc": sampled}]}
 
+    # Sampled on every telemetry poll, whether or not anyone reads the snapshot.
     for second in range(6):
         clock[0] = second
-        perf.snapshot([], telemetry(50 + second, f"t{second}"))
-        perf.snapshot([], telemetry(99, f"t{second}"))  # the same sample, read by a second client
-        perf.snapshot([], telemetry(99, f"s{second}", state="stale"))
+        perf.telemetry_polled(telemetry(50 + second, f"t{second}"))
+        perf.telemetry_polled(telemetry(50 + second, f"t{second}"))  # the same sample polled twice
     memory = perf.snapshot([])["kpis"]["memory"]
-    assert (memory["count"], memory["peak"], memory["last"], memory["status"]) == (6, 55, 55, "info"), memory
+    assert (memory["count"], memory["peak"], memory["last"], memory["now"], memory["status"]) \
+        == (6, 55, 55, 55, "info"), memory
+    perf.telemetry_polled(telemetry(90, "u1"))
+    perf.telemetry_polled(telemetry(40, "u2"))
+    perf.telemetry_polled(telemetry(None, "u3", state="unavailable"))
+    memory = perf.snapshot([])["kpis"]["memory"]
+    assert (memory["peak"], memory["last"], memory["now"]) == (90, 40, None), \
+        "a peak between reads is kept; an unavailable poll is not 'now'"
     perf.answer_streamed(0.5, 2.5, "one two three four five six seven eight nine ten")
     perf.answer_streamed(0.4, 0.5, "too short to time")
     speed = perf.snapshot([])["kpis"]["answer_speed"]
@@ -6243,6 +6261,14 @@ def test_telemetry_services_bucket_percentiles_nearest_rank():
     request = normalize(_svc_payload(split), "h",
                         now=2_000_000_000)["services"]["chat"]["metrics"]["request_seconds"]
     assert request["count"] == 10 and request["value"] == 1.0 and request["p50"] == 1.0, request
+    # Averages split by a label are weighted by their own counts.
+    averaged = [("chatqna_decode_tokens_per_second_avg", 20.0, {"outcome": "ok"}),
+                ("chatqna_decode_tokens_per_second_count", 3, {"outcome": "ok"}),
+                ("chatqna_decode_tokens_per_second_avg", 40.0, {"outcome": "error"}),
+                ("chatqna_decode_tokens_per_second_count", 1, {"outcome": "error"})]
+    speed = normalize(_svc_payload(averaged), "h",
+                      now=2_000_000_000)["services"]["chat"]["metrics"]["decode_tokens_per_second"]
+    assert speed["value"] == 25.0 and speed["count"] == 4, speed
 
 
 def test_telemetry_malformed_bucket_does_not_blank_host_metrics():

@@ -384,12 +384,15 @@ grade the values against targets.
    - **Camera frames/s** - frames per second the cameras' pipelines process (lowest to
      highest), and how many cameras are live.
    - **Answer speed** - approximate words per second while the answer is written (**~**
-     means approximate). It shows exact tokens per second once Chat Q&A reports them.
-   - **Peak memory** - the highest host memory use.
+     means approximate). It shows Chat Q&A's mean tokens per second once Chat Q&A reports them.
+   - **Peak memory** - the highest host memory use, sampled every second, with the current
+     reading. If the latest reading is unavailable, it shows the **last known** value instead.
 
-   Each tile shows the typical value: half of the measurements are at or below it. A value
-   appears after the first measurement, with the count below it. Until then the value reads
-   **—**, and the line below it says what to do (for example **Ask by voice with Audio on**).
+   The line under each value says what the number is and over which time, for example
+   **Typical of 12 alerts · last 5 min**, **Range · last 5 s**, or **Peak · last 5 min**.
+   Typical is the middle value: half of the measurements are at or below it. A value appears
+   after the first measurement. Until then the value reads **—**, and the line below it says
+   what to do (for example **Ask by voice with Audio on**).
 3. **Explanation** - tap a tile to see what it measures, the value that 95% of measurements
    are at or below (once there are 20), and, for **Spoken answer**, the typical time of each stage. Tap the tile
    again to hide it.
@@ -399,7 +402,7 @@ grade the values against targets.
    they include any time spent waiting for the service. A tile reads **Not available yet**
    until the console has timed a request.
    Open **Details** for the typical and 95% values and, once a service reports its own
-   measurements, a **Reported by** line with them (since that service started).
+   measurements, a **Reported by** line with their mean since that service started.
 5. **Cameras** - frames per second each camera's pipeline processed over the last 5 seconds.
    **Status** reads **Live**, **Measuring**, or **Offline** (no frames for over 5 seconds).
 
@@ -409,8 +412,10 @@ The same measurements appear where you are already looking:
 - **Under the answer** - after a spoken answer, **Answered aloud in 2.4 s** shows the time to
   the first sound; open it to see the listening, hearing, thinking, and speaking stages. Typed
   questions show **First words in 640 ms**.
-- **Alert latency chip** - for alerts raised as soon as an object appears, the tooltip starts
-  with the time to alert. Rules that wait (dwell) or a later zone entry do not show it.
+- **Alert row** - for alerts raised as soon as an object appears, the row ends with the time
+  to alert, such as **raised in 173 ms**. Rules that wait (dwell) or a later zone entry do not
+  show it. The **⏱** chip under the image shows when the last part of the alert (screen,
+  voice, or image) arrived; hover or focus it for each part.
 
 ## Voice Questions and Spoken Answers
 

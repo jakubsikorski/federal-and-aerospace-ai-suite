@@ -819,6 +819,12 @@ def main():
                 main.click(); await new Promise(r=>setTimeout(r,80));
                 if (state.selected !== "cam2" || !$('tracks-panel').classList.contains('alert-view')) return "alert main did not view incident";
                 exitAlertView(false);
+                if (meta.textContent.includes("raised in")) return "raised in shown without a time to alert";
+                // The row says how soon the alert was raised, not only on hover.
+                state.incidents = [{...state.incidents[0], latency: {detected_at: 0, time_to_alert: .173, seconds: {matched: .2}}}]; renderAlerts();
+                const raisedMeta = $("alert-list").querySelector(".incident-meta").textContent;
+                state.incidents = [{...state.incidents[0], latency: undefined}]; renderAlerts();
+                if (!raisedMeta.includes(" · raised in 173 ms")) return "alert row time to alert: " + raisedMeta;
                 let releaseReject;
                 const realRefreshIncidents = refreshIncidents; refreshIncidents = async () => {};
                 const pending = alertAction("Remove", () => new Promise((_, reject) => { releaseReject = reject; }), () => { state.incidents = []; });
@@ -884,7 +890,7 @@ def main():
                   spoken_answer:{p50:2.1, p95:null, count:2, status:'info', unit:'s', stages:{}, acknowledged_p50:null, untimed:1},
                   cameras:{live:2, total:3},
                   answer_speed:{p50:9.5, p95:11, count:6, status:'info', unit:'words/s', approximate:true},
-                  memory:{last:41, peak:52, count:30, unit:'%', status:'info'},
+                  memory:{last:41, now:41, peak:52, count:30, unit:'%', status:'info'},
                   services: hhFull()},
                   cameras:{cam1:{health:'live', processed_fps:29.8}, cam2:{health:'live', processed_fps:22.5}, cam3:{health:'offline', processed_fps:null}}};
                 renderPerformance();
@@ -894,12 +900,17 @@ def main():
                 const perfTiles = [...$('kpi-grid').children].map(tile => tile.textContent.replaceAll('\u2060', ''));
                 if (!perfShown('performance-view') || perfShown('telemetry-grid') || perfTiles.length !== 5) return "performance view not shown";
                 // Headline is the typical value; nothing is judged against a target.
-                if (!perfTiles[0].includes('250 ms') || !perfTiles[0].includes('typical, 12 alerts') || perfTiles[0].includes('350 ms')) return "time to alert tile: " + perfTiles[0];
+                if (!perfTiles[0].includes('250 ms') || !perfTiles[0].includes('Typical of 12 alerts · last 5 min') || perfTiles[0].includes('350 ms')) return "time to alert tile: " + perfTiles[0];
                 // A value shows from the first sample; the 95% line waits for enough samples.
-                if (!perfTiles[1].includes('2.1 s') || !perfTiles[1].includes('typical, 2 answers') || /not enough/i.test(perfTiles.join(' '))) return "first samples not shown: " + perfTiles[1];
-                if (!perfTiles[2].includes('22.5–29.8 fps') || !perfTiles[2].includes('2 of 3 cameras live') || /skipped|detect|smooth/i.test(perfTiles[2])) return "camera tile: " + perfTiles[2];
-                if (!perfTiles[3].includes('~9.5 words/s') || !perfTiles[3].includes('Approximate: words, not tokens') || perfTiles[3].includes('First words')) return "speed tile: " + perfTiles[3];
-                if (!perfTiles[4].includes('52%') || !perfTiles[4].includes('Now 41% of host RAM')) return "memory tile: " + perfTiles[4];
+                if (!perfTiles[1].includes('2.1 s') || !perfTiles[1].includes('Typical of 2 answers · last 5 min') || /not enough/i.test(perfTiles.join(' '))) return "first samples not shown: " + perfTiles[1];
+                if (!perfTiles[2].includes('22.5–29.8 fps') || !perfTiles[2].includes('Range · last 5 s · 2 of 3 cameras live') || /skipped|detect|smooth/i.test(perfTiles[2])) return "camera tile: " + perfTiles[2];
+                if (!perfTiles[3].includes('~9.5 words/s') || !perfTiles[3].includes('Typical · last 5 min · words, not tokens') || perfTiles[3].includes('First words')) return "speed tile: " + perfTiles[3];
+                if (!perfTiles[4].includes('52%') || !perfTiles[4].includes('Peak · last 5 min · now 41% of host RAM')) return "memory tile: " + perfTiles[4];
+                // When the latest poll has no reading, the tile says last known, not now.
+                state.performance.kpis.memory.now = null; renderPerformance();
+                const memoryTile = $('kpi-grid').children[4].textContent;
+                state.performance.kpis.memory.now = 41; renderPerformance();
+                if (!memoryTile.includes('last known 41%') || memoryTile.includes('now 41')) return "memory tile without a current reading: " + memoryTile;
                 if (perfTiles.some(text => /✓|!|target/i.test(text)) || $('kpi-grid').querySelector('.kpi-status')) return "KPI tile judges a value: " + perfTiles;
                 if ([...$('kpi-grid').children].some(tile => getComputedStyle(tile).borderLeftWidth !== '1px')) return "KPI tile has an accent border";
                 if ([...$('kpi-grid').querySelectorAll('strong')].some(value => value.scrollWidth > value.clientWidth + 1)) return "KPI value clipped: " + [...$('kpi-grid').querySelectorAll('strong')].map(v => v.textContent);
@@ -920,7 +931,7 @@ def main():
                 if (camRows.join(',') !== 'Camera 1|Live|29.8,Camera 2|Live|22.5,Camera 3|Offline|—' || $('camera-performance').tBodies[0].rows[2].dataset.health !== 'offline') return "camera table: " + camRows;
                 const camRow = $('camera-performance').tBodies[0].rows[0]; renderPerformance();
                 if ($('camera-performance').tBodies[0].rows[0] !== camRow) return "unchanged camera table rebuilt on refresh";
-                if (!$('perf-note').textContent.includes('typical value') || $('perf-note').textContent.includes('95th')) return "performance note: " + $('perf-note').textContent;
+                if (!$('perf-note').textContent.includes('typical is the middle value') || $('perf-note').textContent.includes('95th')) return "performance note: " + $('perf-note').textContent;
                 // Service tiles: the headline is always the Handheld value.
                 const svcTiles = () => [...$('service-grid').children];
                 const svcText = () => svcTiles().map(tile => tile.textContent);
@@ -940,19 +951,19 @@ def main():
                 const svcMiss = () => svcM(null, '', 'missing');
                 state.telemetry = {metrics: [], services: {
                   chat: {state: 'ok', metrics: {ttft_seconds: svcM(.7, 's', 'ok', {p50: .6, p95: 1.2, count: 40}), queue_wait_seconds: svcM(.3, 's'),
-                    decode_tokens_per_second: svcM(21.4, 'tokens/s'), request_seconds: svcMiss(), error_rate_percent: svcM(0, '%'), in_flight: svcM(1, 'requests')}},
+                    decode_tokens_per_second: svcM(21.4, 'tokens/s', 'ok', {p50: 50, count: 2}), request_seconds: svcMiss(), error_rate_percent: svcM(0, '%'), in_flight: svcM(1, 'requests')}},
                   asr: {state: 'ok', metrics: {rtfx: svcM(2, 'x'), model_seconds: svcMiss(), audio_seconds: svcMiss(), error_rate_percent: svcM(0, '%'), in_flight: svcM(0, 'requests')}},
                   tts: {state: 'ok', metrics: {rtf: svcM(.3, 'ratio', 'stale'), time_to_first_audio_seconds: svcM(.5, 's'), request_seconds: svcMiss(), error_rate_percent: svcM(2.5, '%'), in_flight: svcM(0, 'requests')}}}};
                 renderPerformance();
                 const rep = svcText();
                 // Service values add a Details line; the headline does not move.
                 if (rep.some((text, i) => svcStrong[i].textContent !== svcTiles()[i].querySelector('strong').textContent) || !rep[0].includes('First words in 800 ms')) return "headline changed when service series appeared: " + rep;
-                if (!rep[0].includes('Reported by Chat Q&A (since it started): model first token 600 ms, queue wait 300 ms, errors 0.0%') || rep[0].includes('More detail after')) return "chat reported line: " + rep[0];
-                if (!rep[1].includes('Speech heard 4.2x faster than real time') || !rep[1].includes('Reported by Audio Analyzer (since it started): model-only speed 2.0x, errors 0.0%')) return "asr reported line: " + rep[1];
-                if (!rep[2].includes('Voice ready in 400 ms') || !rep[2].includes('Reported by Text To Speech (since it started): model time to first audio 500 ms, RTF ◷ 0.30, errors 2.5%')) return "tts reported line: " + rep[2];
+                if (!rep[0].includes('Reported by Chat Q&A (mean since it started): model first token 700 ms, queue wait 300 ms, errors 0.0%') || rep[0].includes('More detail after')) return "chat reported line: " + rep[0];
+                if (!rep[1].includes('Speech heard 4.2x faster than real time') || !rep[1].includes('Reported by Audio Analyzer (mean since it started): model-only speed 2.0x, errors 0.0%')) return "asr reported line: " + rep[1];
+                if (!rep[2].includes('Voice ready in 400 ms') || !rep[2].includes('Reported by Text To Speech (mean since it started): model time to first audio 500 ms, RTF ◷ 0.30, errors 2.5%')) return "tts reported line: " + rep[2];
                 if (rep.some(text => /not available|in flight/i.test(text)) || svcJudged()) return "reported details list absent values or judge: " + rep;
                 const speedTile = $('kpi-grid').children[3].textContent.replaceAll('\u2060', '');
-                if (!speedTile.includes('21.4 tokens/s') || !speedTile.includes('Reported by Chat Q&A (since it started)') || speedTile.includes('words/s')) return "exact tokens/s should replace words/s: " + speedTile;
+                if (!speedTile.includes('21.4 tokens/s') || speedTile.includes('50') || !speedTile.includes('Mean · reported by Chat Q&A since it started') || speedTile.includes('words/s')) return "exact tokens/s should replace words/s: " + speedTile;
                 state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s', 'stale'); renderPerformance();
                 if (!$('kpi-grid').children[3].textContent.replaceAll('\u2060', '').includes('◷ 21.4 tokens/s')) return "stale tokens/s not marked: " + $('kpi-grid').children[3].textContent;
                 state.telemetry.services.chat.metrics.decode_tokens_per_second = svcM(21.4, 'tokens/s', 'ok', {count: 0}); renderPerformance();

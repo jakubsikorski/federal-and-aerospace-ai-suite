@@ -101,15 +101,15 @@ class Performance:
         self.asr_seconds, self.asr_rtfx = Window(), Window()
         self.tts_seconds, self.tts_rtf = Window(), Window()
         self.memory = Window()
-        self.memory_sampled = None
+        self.memory_sampled = self.memory_now = None
 
     # -- recording ---------------------------------------------------------
     def frame(self, stream_id: str, context: dict) -> None:
         """One published observation. The pipeline's frame counter is cumulative
         per tracking session, so a lost MQTT message never breaks the rate."""
         now = self.clock()
-        frames = context.get("frame_sequence")
-        if not isinstance(frames, int) or isinstance(frames, bool):
+        frames, produced = context.get("frame_sequence"), _number(context.get("observed_at"))
+        if not isinstance(frames, int) or isinstance(frames, bool) or produced is None:
             return
         with self.lock:
             camera = self.cameras.get(stream_id)
@@ -119,12 +119,17 @@ class Performance:
                     del self.cameras[min(self.cameras, key=lambda key: self.cameras[key].last or 0)]
                 camera = self.cameras[stream_id] = Camera()
             session = context.get("tracking_session_id")
-            if camera.session != session or (camera.counts and frames < camera.counts[-1][1]):
-                # A restarted pipeline counts from zero again.
+            previous = camera.counts[-1] if camera.counts else None
+            if camera.session != session or (previous and (
+                    frames < previous[1] or not 0 <= produced - previous[0] <= FPS_WINDOW_SECONDS)):
+                # A restarted pipeline counts from zero again; after a long gap
+                # (or a clock step) the rate is measured afresh.
                 camera.session = session
                 camera.counts.clear()
-            camera.counts.append((now, frames))
-            while len(camera.counts) > 1 and camera.counts[1][0] <= now - FPS_WINDOW_SECONDS:
+            # On the producer's clock (observed_at, stamped as the frame is
+            # processed), so messages delivered in a burst do not read as speed.
+            camera.counts.append((produced, frames))
+            while len(camera.counts) > 1 and camera.counts[1][0] <= produced - FPS_WINDOW_SECONDS:
                 camera.counts.popleft()
             camera.last = now
 
@@ -184,15 +189,19 @@ class Performance:
             request_window.add(seconds, now)
             ratio_window.add(ratio(), now)
 
-    def _sample_memory(self, telemetry: dict | None, now: float) -> None:
+    def telemetry_polled(self, telemetry: dict | None) -> None:
+        """Called by the telemetry poller after every poll, so the memory peak
+        does not depend on a client reading the Performance view."""
+        now, current = self.clock(), None
         for metric in (telemetry or {}).get("metrics") or []:
-            if metric.get("id") != "memory_used_percent" or metric.get("state") != "ok":
-                continue
-            value = _number(metric.get("value"))
-            sampled = metric.get("sampled_utc")
-            if value is not None and sampled != self.memory_sampled:
+            if metric.get("id") == "memory_used_percent" and metric.get("state") == "ok":
+                current = _number(metric.get("value"))
+                sampled = metric.get("sampled_utc")
+        with self.lock:
+            self.memory_now = current
+            if current is not None and sampled != self.memory_sampled:
                 self.memory_sampled = sampled
-                self.memory.add(value, now)
+                self.memory.add(current, now)
 
     # -- reading -----------------------------------------------------------
     def _camera(self, camera: Camera | None, now: float) -> dict:
@@ -206,10 +215,10 @@ class Performance:
             return {"health": "offline", "processed_fps": None}
         return {"health": "starting" if processed is None else "live", "processed_fps": processed}
 
-    def snapshot(self, stream_ids: list[str] | None = None, telemetry: dict | None = None) -> dict:
+    def snapshot(self, stream_ids: list[str] | None = None) -> dict:
         now = self.clock()
         with self.lock:
-            self._sample_memory(telemetry, now)
+            memory_now = self.memory_now
             ids = list(self.cameras) if stream_ids is None else list(stream_ids)
             cameras = {stream_id: self._camera(self.cameras.get(stream_id), now) for stream_id in ids}
             alert = summary(self.alert.values(now))
@@ -232,7 +241,8 @@ class Performance:
                                   "acknowledged_p50": ack, "untimed": untimed},
                 "cameras": {"live": live, "total": len(cameras)},
                 "answer_speed": {**speed, "unit": "words/s", "approximate": True},
-                "memory": {"last": memory_values[-1] if memory_values else None,
+                # last: last known reading; now: the latest poll's (None when unavailable).
+                "memory": {"last": memory_values[-1] if memory_values else None, "now": memory_now,
                            "peak": max(memory_values) if memory_values else None,
                            "count": len(memory_values), "unit": "%",
                            "status": _status(len(memory_values))},

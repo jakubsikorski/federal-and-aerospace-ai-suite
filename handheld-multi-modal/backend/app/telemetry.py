@@ -146,9 +146,14 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
             for key in ("_sum", "_count", "value"):
                 if key in row:
                     part[key] = part.get(key, 0.0) + row[key]
-        newest = max(found.values(), key=lambda row: max(row["stamps"]))
-        if "_avg" in newest:
-            part["_avg"] = newest["_avg"]  # an average cannot be added up
+        # Averages are weighted by their own counts; without counts one group's
+        # average would be paired with every group's combined count.
+        averaged = [row for row in found.values() if "_avg" in row]
+        if len(averaged) == 1:
+            part["_avg"] = averaged[0]["_avg"]
+        elif averaged and all(row.get("_count", 0) > 0 for row in averaged):
+            part["_avg"] = (sum(row["_avg"] * row["_count"] for row in averaged)
+                            / sum(row["_count"] for row in averaged))
         part["bucket"] = sorted(part["bucket"].items())
         count = part.get("_count")
         if count is None and part["bucket"]:
@@ -427,6 +432,7 @@ class Telemetry:
         self.host = host
         self.lock = threading.Lock()
         self.stopping = threading.Event()
+        self.on_poll = None  # called with each poll's result (Performance memory samples)
         self.latest = {
             "status": "unavailable", "reason": "starting", "host": host,
             "history_seconds": 300, "metrics": [],
@@ -467,4 +473,9 @@ class Telemetry:
                 }
             with self.lock:
                 self.latest = latest
+            if self.on_poll is not None:
+                try:
+                    self.on_poll(latest)
+                except Exception:
+                    log.exception("telemetry poll listener failed")
             self.stopping.wait(max(0.0, 1.0 - (time.monotonic() - started)))

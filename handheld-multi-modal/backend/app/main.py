@@ -316,6 +316,7 @@ async def lifespan(app: FastAPI):
     app.state.telemetry = Telemetry(app.state.services, cfg["telemetry_host"])
     app.state.placement = Placement(app.state.services, cfg)
     app.state.performance = Performance()
+    app.state.telemetry.on_poll = app.state.performance.telemetry_polled
     # Resolve the two settings that must agree with deployed component config
     # before anything uses them. Both fail the process with a named cause
     # rather than surfacing later as an unstartable camera or a missing
@@ -1245,16 +1246,15 @@ def _live_events(request: Request, class_labels: tuple[str, ...],
                     prioritize=prioritize),
             }))
         batch.append(_alert_payload(state, conn))
-    telemetry = state.telemetry.snapshot()
-    batch.append(_event("telemetry", {"stream_id": None, **telemetry}))
-    batch.append(_event("performance", {"stream_id": None, **_performance(state, telemetry)}))
+    batch.append(_event("telemetry", {"stream_id": None, **state.telemetry.snapshot()}))
+    batch.append(_event("performance", {"stream_id": None, **_performance(state)}))
     return batch
 
 
-def _performance(state, telemetry: dict | None = None) -> dict:
-    """KPI snapshot for the enabled cameras, with host memory from telemetry."""
+def _performance(state) -> dict:
+    """KPI snapshot for the enabled cameras."""
     streams = [s["stream_id"] for s in state.cfg["streams"] if s.get("enabled", True)]
-    return state.performance.snapshot(streams, telemetry or state.telemetry.snapshot())
+    return state.performance.snapshot(streams)
 
 
 def _alert_payload(state, conn: sqlite3.Connection) -> str:
