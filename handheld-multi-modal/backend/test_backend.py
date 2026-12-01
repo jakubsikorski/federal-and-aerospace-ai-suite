@@ -3479,6 +3479,27 @@ def test_time_to_alert_counts_only_alerts_raised_on_appearance():
         alerts.close()
 
 
+def test_time_to_alert_skips_grouped_matches():
+    from app.performance import Performance
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ing = _ingest(tmp)
+        said = _SaidArbiter()
+        alerts = _alerts(ing, str(Path(tmp) / "ingest.db"), said)
+        perf = Performance()
+        ing.performance = alerts.performance = perf
+        alerts.create(ing.conn, {"class_label": "person", "cooldown_seconds": 60})
+        now = time.time()
+        for track in (1, 2, 3):  # three people inside one cooldown: one alert
+            _observe(ing, "cam1", track, start=now - 3 + track)
+        states = [row[0] for row in ing.conn.execute("SELECT dispatch_state FROM rule_matches")]
+        assert sorted(states) == ["grouped", "grouped", "pending"], states
+        assert len(said.said) == 1
+        assert perf.snapshot([])["kpis"]["time_to_alert"]["count"] == 1, "grouped matches are not alerts"
+        ing.conn.close()
+        alerts.close()
+
+
 # -- rules, dispatch and the audio arbiter ---------------------------
 class _SaidArbiter:
     def __init__(self):
@@ -6211,6 +6232,17 @@ def test_telemetry_services_bucket_percentiles_nearest_rank():
     ttft = normalize(_svc_payload(over), "h",
                      now=2_000_000_000)["services"]["chat"]["metrics"]["ttft_seconds"]
     assert ttft["p50"] is None and ttft["p95"] is None and ttft["count"] == 100
+    # Series split by a label are one service: added up, not the newest label set.
+    split = [("chatqna_request_seconds_bucket", cum, {"le": le, "outcome": outcome})
+             for outcome, rows in (("ok", (("1", 9), ("+Inf", 9))), ("error", (("1", 0), ("+Inf", 1))))
+             for le, cum in rows]
+    split += [("chatqna_request_seconds_sum", 4.5, {"outcome": "ok"}),
+              ("chatqna_request_seconds_count", 9, {"outcome": "ok"}),
+              ("chatqna_request_seconds_sum", 5.5, {"outcome": "error"}),
+              ("chatqna_request_seconds_count", 1, {"outcome": "error"})]
+    request = normalize(_svc_payload(split), "h",
+                        now=2_000_000_000)["services"]["chat"]["metrics"]["request_seconds"]
+    assert request["count"] == 10 and request["value"] == 1.0 and request["p50"] == 1.0, request
 
 
 def test_telemetry_malformed_bucket_does_not_blank_host_metrics():

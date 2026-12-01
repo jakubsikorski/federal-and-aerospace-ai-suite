@@ -393,8 +393,10 @@ class Ingest:
                     # A match on the admitting observation is an appearance alert,
                     # the case time to alert measures.
                     entry["admitted_now"] = admitted
-                    self.alerts.evaluate(self.conn, entry["track_id"], entry)
-                    entry.pop("admitted_now", None)
+                    try:
+                        self.alerts.evaluate(self.conn, entry["track_id"], entry)
+                    finally:
+                        entry.pop("admitted_now", None)
 
         self.frames_since_commit += 1
         if self.frames_since_commit >= 30:

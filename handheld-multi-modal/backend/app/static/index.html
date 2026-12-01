@@ -2315,7 +2315,7 @@ function latencyLine(incident) {
   const chip = document.createElement("span");
   chip.className = "incident-latency";
   chip.textContent = format(Math.max(...detail.map(([, value]) => value)));
-  chip.title = (latency.time_to_alert != null ? "Time to alert (camera frame to alert raised): " + perfSeconds(latency.time_to_alert) + "\n" : "")
+  chip.title = (latency.time_to_alert != null ? "Time to alert (first detection to alert raised): " + perfSeconds(latency.time_to_alert) + "\n" : "")
     + "Seconds after the detector first saw this object\n"
     + detail.map(([name, value]) => name + ": " + format(value)).join("\n")
     + "\nLive video has its own delay, shown on the video.";
@@ -2648,6 +2648,7 @@ async function endVoice(send=true) {
 function cancelVoice() {
   if(voice.turn?.ending) {
     voice.turn.abort.abort(); voice.version++; voice.turn=null;
+    if(state.answerTiming && !state.answerTiming.done) finishAnswerTiming(state.answerTiming,'cancelled');
     // Aborting the upload alone leaves the server free to speak "Checking."
     fetch('/api/voice/cancel',{method:'POST',keepalive:true}).catch(()=>{});
     $('ask-submit').disabled=state.assistantBusy; $('ask-text').disabled=state.assistantBusy; $('search-fields').inert=state.assistantBusy;
@@ -2798,7 +2799,7 @@ function queueNext(item) {
   if (state.nextUp?.id === item.id || item.id === state.playingId) return;
   const audio = new Audio("data:audio/wav;base64," + item.audio_base64);
   audio.preload = "auto";
-  state.nextUp = {id: item.id, kind: item.kind, text: item.text, audio};
+  state.nextUp = {id: item.id, kind: item.kind, text: item.text, ack: !!item.ack, audio};
 }
 
 function reportPlayback(id, event) {
@@ -2808,7 +2809,8 @@ function reportPlayback(id, event) {
 // Spoken-answer timing on this browser's monotonic clock: from the end of the
 // operator's speech to the first sound of the answer (not the "Checking." cue).
 function newAnswerTiming(voiceTurn, fields = {}) {
-  clearTimeout(state.answerTiming?.timer);
+  // A voice turn still waiting for its first sound is counted as not timed.
+  if (state.answerTiming && !state.answerTiming.done) finishAnswerTiming(state.answerTiming, "failed");
   state.answerTiming = {voice: voiceTurn, audio: state.audioOn, ...fields};
   renderAnswerTiming();
   return state.answerTiming;
@@ -2835,6 +2837,8 @@ function noteAnswerText(timing) {
 }
 function finishAnswerTiming(timing, outcome) {
   if (timing.done) return;
+  // A turn longer than the server accepts is not timed, rather than recorded as the cap.
+  if (outcome === "spoken" && (timing.playing ?? timing.speechEnd) - timing.speechEnd > 120000) outcome = "failed";
   timing.done = true; timing.outcome = outcome;
   clearTimeout(timing.timer);
   if (timing.voice && timing.audio && ["spoken", "blocked", "failed"].includes(outcome)) {
@@ -4043,7 +4047,8 @@ function renderTelemetryState() {
 
 function perfSeconds(seconds) {
   if (seconds == null) return "—";
-  return seconds < 1 ? Math.round(seconds * 1000) + " ms" : seconds.toFixed(1) + " s";
+  const ms = Math.round(seconds * 1000);
+  return ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
 }
 // Values are described, never judged: no targets, no pass/fail. A value shows
 // from the first sample; p95 is null until there are enough samples
@@ -4052,6 +4057,8 @@ const hasValue = (summary) => summary?.status === "info" && summary.p50 != null;
 
 function setTelemetryView(view) {
   state.telemetryView = view;
+  // Performance hides the Reduce button, so it must not stay expanded behind it.
+  if (view === "performance" && $("workspace").classList.contains("resources-expanded")) setResourcesExpanded(false);
   $("telemetry").classList.toggle("performance-mode", view === "performance");
   $("view-resources").setAttribute("aria-pressed", String(view === "resources"));
   $("view-performance").setAttribute("aria-pressed", String(view === "performance"));
@@ -4773,7 +4780,7 @@ async function submitAssistant(payload, label = null) {
     timing = pending?.ready && !pending.asked ? pending : newAnswerTiming(false, {start: performance.now()});
     timing.asked = true;
   } else if (!payload.page_token && state.answerTiming) {
-    clearTimeout(state.answerTiming.timer); state.answerTiming = null; renderAnswerTiming();
+    finishAnswerTiming(state.answerTiming, "failed"); state.answerTiming = null; renderAnswerTiming();
   }
   const firstText = () => noteAnswerText(timing);
   if (!payload.page_token) {
@@ -5114,7 +5121,7 @@ function connectEvents() {
     state.telemetry = JSON.parse(event.data);
     rememberTelemetry(state.telemetry);
     renderTelemetry();
-    if (state.telemetryView === "performance") renderServices();
+    if (state.telemetryView === "performance") renderPerformance();
   });
   events.addEventListener("performance", (event) => {
     if (state.events !== events) return;
@@ -5209,8 +5216,8 @@ function sizeExpandedTelemetry() {
   lower.style.setProperty("--telemetry-rise", (normal.top - $("video-panel").getBoundingClientRect().top) + "px");
   workspace.classList.add("resources-expanded");
 }
-$("expand-telemetry").onclick = () => {
-  const expanded = !$("workspace").classList.contains("resources-expanded");
+$("expand-telemetry").onclick = () => setResourcesExpanded(!$("workspace").classList.contains("resources-expanded"));
+function setResourcesExpanded(expanded) {
   if (expanded) sizeExpandedTelemetry();
   else {
     $("workspace").classList.remove("resources-expanded");
@@ -5221,7 +5228,7 @@ $("expand-telemetry").onclick = () => {
   $("expand-telemetry").textContent = expanded ? "Reduce" : "Expand";
   $("expand-telemetry").setAttribute("aria-label", expanded ? "Reduce resource chart" : "Expand resource chart");
   renderChart();
-};
+}
 $("toggle-diagnostics").onclick = () => {
   $("diagnostics").hidden = !$("diagnostics").hidden;
   $("toggle-diagnostics").setAttribute("aria-expanded", String(!$("diagnostics").hidden));

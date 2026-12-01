@@ -629,17 +629,6 @@ class Alerts:
             detected_at = entry.get("first_at")
             self.latency[match_id] = {"detected_at": detected_at,
                                       "qualified_at": entry.get("last_at"), "matched_at": matched_at}
-            # Time to alert: the first sighting's published detection to this alert.
-            # Only alerts raised on appearance count; a dwell, or a zone or confidence
-            # reached after the first sighting, waits on purpose and is not latency.
-            latency = (matched_at - detected_at if isinstance(detected_at, (int, float))
-                       and not isinstance(detected_at, bool) else math.nan)
-            if (entry.get("admitted_now") and rule.get("dwell_seconds") is None
-                    and math.isfinite(latency) and 0 <= latency < 3600
-                    and self._first_sighting_matches(rule, entry)):
-                self.latency[match_id]["time_to_alert"] = latency
-                if self.performance is not None:
-                    self.performance.alert_raised(latency)
             while len(self.latency) > 500:
                 self.latency.pop(next(iter(self.latency)))
             incident_id, notify, reopened = self._attach(conn, rule, entry, track_id, match_id)
@@ -665,6 +654,18 @@ class Alerts:
                      entry["stream_id"], incident_id, "" if notify else ", grouped")
             if not notify:
                 continue
+            # Time to alert: the first sighting's published detection to this alert.
+            # Only alerts the operator gets (not grouped) and raised on appearance
+            # count; a dwell, or a zone or confidence reached after the first
+            # sighting, waits on purpose and is not latency.
+            latency = (matched_at - detected_at if isinstance(detected_at, (int, float))
+                       and not isinstance(detected_at, bool) else math.nan)
+            if (entry.get("admitted_now") and rule.get("dwell_seconds") is None
+                    and math.isfinite(latency) and 0 <= latency < 3600
+                    and self._first_sighting_matches(rule, entry)):
+                self.latency[match_id]["time_to_alert"] = latency
+                if self.performance is not None:
+                    self.performance.alert_raised(latency)
             self.wake.set()
             if rule["speak"] and self.arbiter is not None:
                 # The incident decided this sighting is announced, so speech adds

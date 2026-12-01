@@ -980,6 +980,15 @@ def main():
                 if ($('kpi-grid').children.length !== 5) return "handheld tiles leaked into KPI grid";
                 setTelemetryView('resources');
                 if (perfShown('performance-view') || !perfShown('telemetry-grid')) return "resources view not restored";
+                // Performance hides Reduce, so an expanded Resources chart collapses first.
+                setResourcesExpanded(true); setTelemetryView('performance');
+                if ($('workspace').classList.contains('resources-expanded') || $('video-panel').inert) return "Performance left Resources expanded";
+                setTelemetryView('resources');
+                if (perfSeconds(0.9996) !== '1.0 s' || perfSeconds(0.25) !== '250 ms') return "perfSeconds near 1 s: " + perfSeconds(0.9996);
+                // A preloaded "Checking." cue keeps its flag, so it is not timed as the answer.
+                queueNext({id: 'cue-test', kind: 'answer', text: 'Checking.', ack: true, audio_base64: ''});
+                const cueKept = state.nextUp?.ack === true; state.nextUp = null;
+                if (!cueKept) return "preloaded cue lost its ack flag";
                 const perfNow = performance.now();
                 const perfTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000, sent: perfNow - 1900, heard: perfNow - 1400, ready: true});
                 perfTiming.audio = true; perfTiming.firstText = perfNow - 600;

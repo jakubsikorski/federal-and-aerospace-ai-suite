@@ -136,7 +136,20 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
         found = groups(name, ("", "_bucket", "_sum", "_count", "_avg"))
         if not found:
             return _metric(unit=unit)
-        part = max(found.values(), key=lambda row: max(row["stamps"]))
+        # Labels such as outcome split one service's series: add them up so the
+        # service is read as a whole. A gauge (in_flight) adds up the same way.
+        part: dict = {"stamps": [], "bucket": {}}
+        for row in found.values():
+            part["stamps"] += row["stamps"]
+            for bound, number in row["bucket"]:
+                part["bucket"][bound] = part["bucket"].get(bound, 0.0) + number
+            for key in ("_sum", "_count", "value"):
+                if key in row:
+                    part[key] = part.get(key, 0.0) + row[key]
+        newest = max(found.values(), key=lambda row: max(row["stamps"]))
+        if "_avg" in newest:
+            part["_avg"] = newest["_avg"]  # an average cannot be added up
+        part["bucket"] = sorted(part["bucket"].items())
         count = part.get("_count")
         if count is None and part["bucket"]:
             infinite = [c for bound, c in part["bucket"] if math.isinf(bound)]
