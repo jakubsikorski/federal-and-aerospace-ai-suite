@@ -952,7 +952,7 @@ def main():
                 const base = svcText();
                 if (svcTiles().length !== 3) return "service tiles: " + base;
                 if (!base[0].includes('First words in 800 ms') || !base[0].includes('TTFT') || !base[0].includes('Typical 800 ms · 95% at or below 1.2 s') || !base[0].includes('Measured by the Handheld (last 5 min, 12 requests), including time waiting in the service queue') || !base[0].includes('More detail after the Chat Q&A update')) return "chat tile: " + base[0];
-                if (!base[1].includes('Speech heard 4.2x faster than real time') || !base[1].includes('RTFx') || !base[1].includes('Call time: typical 500 ms · 95% at or below 900 ms') || !base[1].includes('More detail after the Audio Analyzer update')) return "asr tile: " + base[1];
+                if (!base[1].includes('Transcribed in 500 ms') || !base[1].includes('Typical 500 ms · 95% at or below 900 ms') || !base[1].includes('Takes 0.24 s per second of speech (RTFx 4.2)') || !base[1].includes('More detail after the Audio Analyzer update')) return "asr tile: " + base[1];
                 if (!base[2].includes('Voice ready in 400 ms') || !base[2].includes('TTFA') || !base[2].includes('Typical 400 ms · 95% at or below 600 ms') || !base[2].includes('Takes 0.30 s per second of speech (RTF)') || !base[2].includes('More detail after the Text To Speech update')) return "tts tile: " + base[2];
                 if (base.some(text => /not available|error rate|in flight/i.test(text)) || svcJudged()) return "details list absent values or judge: " + base;
                 const svcM = (value, unit, st, extra) => Object.assign({value, unit, state: st || 'ok', p50: null, p95: null, count: null}, extra || {});
@@ -967,7 +967,7 @@ def main():
                 // Service values add a Details line; the headline does not move.
                 if (rep.some((text, i) => svcStrong[i].textContent !== svcTiles()[i].querySelector('strong').textContent) || !rep[0].includes('First words in 800 ms')) return "headline changed when service series appeared: " + rep;
                 if (!rep[0].includes('Reported by Chat Q&A (mean since it started): model first token 700 ms, queue wait 300 ms, errors 0.0%') || rep[0].includes('More detail after')) return "chat reported line: " + rep[0];
-                if (!rep[1].includes('Speech heard 4.2x faster than real time') || !rep[1].includes('Reported by Audio Analyzer (mean since it started): model-only speed 2.0x, errors 0.0%')) return "asr reported line: " + rep[1];
+                if (!rep[1].includes('Transcribed in 500 ms') || !rep[1].includes('Reported by Audio Analyzer (mean since it started): model-only speed 2.0x, errors 0.0%')) return "asr reported line: " + rep[1];
                 if (!rep[2].includes('Voice ready in 400 ms') || !rep[2].includes('Reported by Text To Speech (mean since it started): model time to first audio 500 ms, RTF ◷ 0.30, errors 2.5%')) return "tts reported line: " + rep[2];
                 if (rep.some(text => /not available|in flight/i.test(text)) || svcJudged()) return "reported details list absent values or judge: " + rep;
                 const speedTile = $('kpi-grid').children[3].textContent.replaceAll('\u2060', '');
@@ -990,7 +990,7 @@ def main():
                 if (!hhFew[0].includes('First words in 800 ms') || !hhFew[2].includes('Voice ready in 400 ms') || hhFew.some(text => /95%|not enough/i.test(text))) return "first requests not shown: " + hhFew;
                 if (!hhFew[1].includes('Not available yet') || hhFew[1].includes('Measured by the Handheld')) return "no requests must read Not available yet: " + hhFew[1];
                 hhShow(hhServices(hh(.8, null, 1, 'info', 's'), [hh(5, null, 1, 'info', 's'), hh(.47, null, 1, 'info', 'x')], [hh(.4, null, 1, 'info', 's'), hh(.3, null, 1, 'info', 'ratio')]));
-                if (!svcText()[1].includes('Speech heard slower than real time (0.5x)') || svcText()[1].includes('faster')) return "rtfx below 1 must not read faster: " + svcText()[1];
+                if (!svcText()[1].includes('Transcribed in 5.0 s') || !svcText()[1].includes('Takes 2.13 s per second of speech (RTFx 0.5)') || /faster|slower/.test(svcText()[1])) return "slow transcription: " + svcText()[1];
                 if (!hhFew[0].includes('(last 5 min, 1 request)') || svcJudged()) return "first request details: " + hhFew[0];
                 // No performance snapshot yet.
                 hhShow(undefined);

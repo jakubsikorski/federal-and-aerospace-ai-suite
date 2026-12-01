@@ -398,8 +398,9 @@ grade the values against targets.
    are at or below (once there are 20), and, for **Spoken answer**, the typical time of each stage. Tap the tile
    again to hide it.
 4. **Services** - one tile each for Chat Q&A, Audio Analyzer (speech to text), and Text To
-   Speech: how soon the first words appear, how much faster than real time speech is
-   transcribed, and how soon a spoken answer is ready. The console measures these itself, so
+   Speech: how soon the first words appear, how soon your recording is transcribed, and how
+   soon a spoken answer is ready. **Details** adds how long each second of speech takes, for
+   transcription and for speaking. The console measures these itself, so
    they include any time spent waiting for the service. A tile reads **Not available yet**
    until the console has timed a request.
    Open **Details** for the typical and 95% values and, once a service reports its own

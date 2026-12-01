@@ -4090,10 +4090,11 @@ const SERVICE_TILES = [
     lines: (h) => [svcTypical(h.first_words)],
     reported: [["ttft_seconds", "model first token", perfSeconds], ["queue_wait_seconds", "queue wait", perfSeconds],
       ["error_rate_percent", "errors", svcPercent]]},
-  {id: "asr", label: "Audio Analyzer", standard: "RTFx", headline: "rtfx",
-    text: (s) => s.p50 >= 1 ? "Speech heard " + s.p50.toFixed(1) + "x faster than real time"
-      : "Speech heard slower than real time (" + s.p50.toFixed(1) + "x)",
-    lines: (h) => hasValue(h.request_seconds) ? ["Call time: " + svcTypical(h.request_seconds).toLowerCase()] : [],
+  // A wait like the other tiles; the speed factor reads as time per second of speech.
+  {id: "asr", label: "Audio Analyzer", standard: "RTFx", headline: "request_seconds",
+    text: (s) => "Transcribed in " + perfSeconds(s.p50),
+    lines: (h) => [svcTypical(h.request_seconds)].concat(hasValue(h.rtfx) && h.rtfx.p50 > 0
+      ? ["Takes " + (1 / h.rtfx.p50).toFixed(2) + " s per second of speech (RTFx " + h.rtfx.p50.toFixed(1) + ")"] : []),
     reported: [["rtfx", "model-only speed", (v) => v.toFixed(1) + "x"], ["error_rate_percent", "errors", svcPercent]]},
   {id: "tts", label: "Text To Speech", standard: "TTFA · RTF", headline: "request_seconds",
     text: (s) => "Voice ready in " + perfSeconds(s.p50),
