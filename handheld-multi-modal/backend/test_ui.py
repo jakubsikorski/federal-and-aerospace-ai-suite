@@ -894,7 +894,7 @@ def main():
                   services: hhFull()},
                   cameras:{cam1:{health:'live', processed_fps:29.8}, cam2:{health:'live', processed_fps:22.5}, cam3:{health:'offline', processed_fps:null}}};
                 renderPerformance();
-                if ($('latency-badge').textContent !== '29.8 fps' || !$('latency-badge').classList.contains('show')) return "camera badge: " + $('latency-badge').textContent;
+                if ($('latency-badge').textContent !== '30 fps' || !$('latency-badge').classList.contains('show')) return "camera badge: " + $('latency-badge').textContent;
                 state.telemetry = {metrics: [], services: undefined};
                 setTelemetryView('performance');
                 const perfTiles = [...$('kpi-grid').children].map(tile => tile.textContent.replaceAll('\u2060', ''));
@@ -903,7 +903,15 @@ def main():
                 if (!perfTiles[0].includes('250 ms') || !perfTiles[0].includes('Typical of 12 alerts · last 5 min') || perfTiles[0].includes('350 ms')) return "time to alert tile: " + perfTiles[0];
                 // A value shows from the first sample; the 95% line waits for enough samples.
                 if (!perfTiles[1].includes('2.1 s') || !perfTiles[1].includes('Typical of 2 answers · last 5 min') || /not enough/i.test(perfTiles.join(' '))) return "first samples not shown: " + perfTiles[1];
-                if (!perfTiles[2].includes('22.5–29.8 fps') || !perfTiles[2].includes('Range · last 5 s · 2 of 3 cameras live') || /skipped|detect|smooth/i.test(perfTiles[2])) return "camera tile: " + perfTiles[2];
+                if (perfTiles[2] !== 'Cameras2 of 3 liveSlowest 23 fps' || /skipped|detect|smooth/i.test(perfTiles[2])) return "camera tile: " + perfTiles[2];
+                // Many cameras still fit: one count and the slowest rate; the table lists each.
+                const fewCameras = state.performance;
+                const manyCameras = Object.fromEntries(Array.from({length: 12}, (_, i) => ['cam' + (i + 1), {health: 'live', processed_fps: 20 + i}]));
+                state.performance = {...fewCameras, kpis: {...fewCameras.kpis, cameras: {live: 12, total: 12}}, cameras: manyCameras}; renderPerformance();
+                const manyTile = $('kpi-grid').children[2].textContent, manyRows = $('camera-performance').tBodies[0].rows.length;
+                const manyClipped = [...$('kpi-grid').children[2].children].some(part => part.scrollWidth > part.clientWidth + 1);
+                state.performance = fewCameras; renderPerformance();
+                if (manyTile !== 'Cameras12 of 12 liveSlowest 20 fps' || manyRows !== 12 || manyClipped) return "12 cameras: " + manyTile + " / " + manyRows + " rows";
                 if (!perfTiles[3].includes('~9.5 words/s') || !perfTiles[3].includes('Typical · last 5 min · words, not tokens') || perfTiles[3].includes('First words')) return "speed tile: " + perfTiles[3];
                 if (!perfTiles[4].includes('52%') || !perfTiles[4].includes('Peak · last 5 min · now 41% of host RAM')) return "memory tile: " + perfTiles[4];
                 // When the latest poll has no reading, the tile says last known, not now.
@@ -928,7 +936,7 @@ def main():
                 if (!$('kpi-explain').hidden) return "tile explanation not closed";
                 if ([...$('kpi-grid').children, $('view-resources'), $('view-performance')].some(el => el.getBoundingClientRect().height < 44)) return "performance touch target under 44px";
                 const camRows = [...$('camera-performance').tBodies[0].rows].map(row => [...row.cells].map(cell => cell.textContent).join('|'));
-                if (camRows.join(',') !== 'Camera 1|Live|29.8,Camera 2|Live|22.5,Camera 3|Offline|—' || $('camera-performance').tBodies[0].rows[2].dataset.health !== 'offline') return "camera table: " + camRows;
+                if (camRows.join(',') !== 'Camera 1|Live|30,Camera 2|Live|23,Camera 3|Offline|—' || $('camera-performance').tBodies[0].rows[2].dataset.health !== 'offline') return "camera table: " + camRows;
                 const camRow = $('camera-performance').tBodies[0].rows[0]; renderPerformance();
                 if ($('camera-performance').tBodies[0].rows[0] !== camRow) return "unchanged camera table rebuilt on refresh";
                 if (!$('perf-note').textContent.includes('typical is the middle value') || $('perf-note').textContent.includes('95th')) return "performance note: " + $('perf-note').textContent;

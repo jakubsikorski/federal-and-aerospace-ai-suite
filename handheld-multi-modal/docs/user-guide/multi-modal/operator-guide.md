@@ -381,15 +381,16 @@ grade the values against targets.
    - **Time to alert** - how quickly an alert is raised after an object is first detected.
    - **Spoken answer** - from the end of your spoken question to the first sound of the
      answer. Only voice questions asked with **Audio on** are counted.
-   - **Camera frames/s** - frames per second the cameras' pipelines process (lowest to
-     highest), and how many cameras are live.
+   - **Cameras** - how many cameras are live, such as **3 of 4 live**, and the slowest
+     camera's frame rate (frames its pipeline processed per second over the last 5 seconds).
+     **Cameras** below lists every camera.
    - **Answer speed** - approximate words per second while the answer is written (**~**
      means approximate). It shows Chat Q&A's mean tokens per second once Chat Q&A reports them.
    - **Peak memory** - the highest host memory use, sampled every second, with the current
      reading. If the latest reading is unavailable, it shows the **last known** value instead.
 
    The line under each value says what the number is and over which time, for example
-   **Typical of 12 alerts · last 5 min**, **Range · last 5 s**, or **Peak · last 5 min**.
+   **Typical of 12 alerts · last 5 min** or **Peak · last 5 min**.
    Typical is the middle value: half of the measurements are at or below it. A value appears
    after the first measurement. Until then the value reads **—**, and the line below it says
    what to do (for example **Ask by voice with Audio on**).

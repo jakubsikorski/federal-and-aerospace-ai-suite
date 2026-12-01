@@ -1587,7 +1587,7 @@ function renderVideoBadge() {
   const parts = [];
   if (camera?.health === "starting") parts.push("Measuring camera…");
   else if (camera && camera.health !== "no_data" && camera.health !== "offline") {
-    if (camera.processed_fps != null) parts.push(camera.processed_fps + " fps");
+    if (camera.processed_fps != null) parts.push(fpsText(camera.processed_fps));
   }
   if (state.videoDelayText) parts.push(state.videoDelayText);
   badge.textContent = parts.join(" · ");
@@ -4048,6 +4048,9 @@ function renderTelemetryState() {
     ...metrics.filter((m) => metricState(m) !== "live").map((m) => m.label + ": " + metricState(m))].filter(Boolean).join(" · ");
 }
 
+function fpsText(fps) {
+  return Math.round(fps) + " fps";
+}
 function perfSeconds(seconds) {
   if (seconds == null) return "—";
   const ms = Math.round(seconds * 1000);
@@ -4168,7 +4171,6 @@ function renderPerformance() {
   const stages = Object.entries(voice.stages || {}).filter(([, value]) => value != null)
     .map(([name, value]) => titleCase(name) + " " + perfSeconds(value)).join(", ");
   const rates = Object.values(snapshot.cameras || {}).map((camera) => camera.processed_fps).filter((fps) => fps != null);
-  const low = Math.min(...rates), high = Math.max(...rates);
   const chatSpeed = state.telemetry?.services?.chat?.metrics?.decode_tokens_per_second;
   // Exact tokens/s replaces ~words/s as soon as the service reports it. The
   // mean, not p50: a percentile from histogram buckets is only a bucket bound.
@@ -4186,10 +4188,13 @@ function renderPerformance() {
         + (stages ? "\nTypical stages: " + stages : "")
         + (voice.acknowledged_p50 != null ? "\nAcknowledged after " + perfSeconds(voice.acknowledged_p50) : "")
         + (voice.untimed ? `\n${voice.untimed} not timed (browser blocked audio or no answer heard)` : "")},
-    {id: "cameras", label: "Camera frames/s",
-      value: !rates.length ? "—" : low === high ? low + " fps" : `${low}–${high} fps`,
-      detail: cameras.live ? `Range · last 5 s · ${cameras.live} of ${cameras.total} cameras live` : "No camera is sending frames",
-      title: "Frames each camera's pipeline processed per second, over the last 5 s."},
+    // One line per question however many cameras there are: how many are live,
+    // and the slowest one (the table below lists every camera).
+    {id: "cameras", label: "Cameras",
+      value: cameras.total ? `${cameras.live} of ${cameras.total} live` : "—",
+      detail: !rates.length ? "No camera is sending frames"
+        : rates.length === 1 ? fpsText(rates[0]) : "Slowest " + fpsText(Math.min(...rates)),
+      title: "Cameras sending frames, and the slowest frame rate: frames its pipeline processed per second over the last 5 s. Every camera is listed below."},
     decodeValue != null
       ? {id: "speed", label: "Answer speed", value: (chatSpeed.state === "stale" ? "◷ " : "") + decodeValue.toFixed(1) + " tokens/\u2060s",
         detail: "Mean · reported by Chat Q&A since it started",
@@ -4224,7 +4229,7 @@ function renderPerformance() {
   });
   const rows = Object.entries(snapshot.cameras || {}).map(([streamId, camera]) => [camera.health,
     cameraLabel(streamId), CAMERA_HEALTH[camera.health] || camera.health,
-    camera.processed_fps == null ? "—" : String(camera.processed_fps)]);
+    camera.processed_fps == null ? "—" : String(Math.round(camera.processed_fps))]);
   const open = tiles.find((tile) => tile.id === state.kpiOpen);
   // A live region: write only on change so it is not re-announced every second.
   const explain = open ? open.label + ": " + open.title.replaceAll("\n", " · ") : "";
