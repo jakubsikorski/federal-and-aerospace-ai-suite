@@ -62,7 +62,7 @@ make demo-up
 `make demo-up` downloads the demo videos and waits until both demo cameras produce detections and annotated video, printing progress every 30 seconds.
 
 > [!NOTE]
-> First start prompts to accept third-party licenses from [`third-party-components.spdx`](../../../third-party-components.spdx) (pass `CONFIRM=yes` to skip) and can take up to 90 minutes to download and convert models.
+> First start prompts to accept third-party licenses from [third-party-components.spdx](../../../third-party-components.spdx) (pass `CONFIRM=yes` to skip) and can take up to 90 minutes to download and convert models.
 
 ## Custom Deployment Options
 
