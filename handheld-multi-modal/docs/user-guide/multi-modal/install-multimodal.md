@@ -66,7 +66,7 @@ make demo-up
 
 ## Custom Deployment Options
 
-From `~/.local/open-edge-platform/handheld-multi-modal`, run `make` to list all commands, or use:
+From `~/.local/open-edge-platform/handheld-multi-modal/handheld-multi-modal`, run `make` to list all commands, or use:
 
 | Command | Purpose |
 | ------- | ------- |
