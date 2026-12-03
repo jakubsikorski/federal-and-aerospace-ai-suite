@@ -379,8 +379,9 @@ grade the values against targets.
 1. **Resources | Performance** - switch between the two views.
 2. **Tiles** - one number per question an operator asks about speed:
    - **Time to alert** - how quickly an alert is raised after an object is first detected.
-   - **Spoken answer** - from the end of your spoken question to the first sound of the
-     answer. Only voice questions asked with **Audio on** are counted.
+   - **Spoken answer** - from sending your spoken question (tapping **Send question**, or
+     auto-send after a pause) to the first sound of the answer. The pause before auto-send is
+     not counted. Only voice questions asked with **Audio on** are counted.
    - **Cameras** - how many cameras are live, such as **3 of 4 live**, and the slowest
      camera's frame rate (frames its pipeline processed per second over the last 5 seconds).
      **Cameras** below lists every camera.
@@ -412,7 +413,7 @@ The same measurements appear where you are already looking:
 
 - **Video badge** - frames per second for the selected camera, such as **24 fps**.
 - **Under the answer** - after a spoken answer, **Answered aloud in 2.4 s** shows the time to
-  the first sound; open it to see the listening, hearing, thinking, and speaking stages. Typed
+  the first sound; open it to see the hearing, thinking, and speaking stages. Typed
   questions show **First words in 640 ms**.
 - **Alert row** - for alerts raised as soon as an object appears, the row ends with the time
   to alert, such as **raised in 173 ms**. Rules that wait (dwell) or a later zone entry do not

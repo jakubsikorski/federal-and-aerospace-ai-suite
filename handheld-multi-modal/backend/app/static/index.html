@@ -400,7 +400,7 @@ SPDX-License-Identifier: Apache-2.0
   #answer-timing summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; }
   .stage-bar { display: flex; height: 8px; margin: 4px 0; border-radius: 4px; overflow: hidden; background: var(--line); }
   .stage-bar i { display: block; min-width: 2px; }
-  [data-stage="listening"] { --stage: #8aa8c8; } [data-stage="hear"] { --stage: var(--accent); }
+  [data-stage="hear"] { --stage: var(--accent); }
   [data-stage="think"] { --stage: #c7a6ff; } [data-stage="speak"] { --stage: var(--good); }
   .stage-bar i { background: var(--stage); }
   .stage-legend span { margin-right: 10px; white-space: nowrap; }
@@ -2618,9 +2618,10 @@ async function endVoice(send=true) {
     }
     $('voice-talk').textContent='Transcribing…'; $('voice-talk').disabled=true;
     voiceStatus('Transcribing…');
-    const speechEnd=turn.speechEnd ?? endedAt;
-    // Timed only if Audio was on when Talk was pressed.
-    timing=newAnswerTiming(true,{speechEnd,start:speechEnd,sent:performance.now(),audio:turn.audio});
+    // Timed from the moment the question was sent (Send question or auto-send),
+    // so the auto-send silence wait is not counted. Only if Audio was on when
+    // Talk was pressed.
+    timing=newAnswerTiming(true,{start:endedAt,audio:turn.audio});
     const response=await fetch('/api/voice/transcribe'+(state.audioOn?'?speak=true':''),{method:'POST',headers:{'content-type':'audio/wav'},
       body:pcmWav(turn.parts,turn.rate),signal:AbortSignal.any([turn.abort.signal,AbortSignal.timeout(70000)])});
     const body=await response.json();
@@ -2701,10 +2702,9 @@ async function beginVoice() {
       const data=event.inputBuffer.getChannelData(0), dt=data.length/turn.rate;
       turn.parts.push(new Float32Array(data)); seconds+=dt;
       const loud=Math.sqrt(data.reduce((sum,v)=>sum+v*v,0)/data.length)>0.01;
-      if(loud) { turn.heard=true; quiet=0; turn.lastLoud=performance.now(); } else quiet+=dt;
+      if(loud) { turn.heard=true; quiet=0; } else quiet+=dt;
       voiceStatus('Listening… '+Math.max(0,Math.ceil(15-seconds))+' s left · auto-send after silence');
-      // Auto-send: the operator stopped speaking at the last loud buffer, not now.
-      if(turn.heard && quiet>=1.5) { turn.speechEnd=turn.lastLoud; endVoice(); }
+      if(turn.heard && quiet>=1.5) endVoice();
       else if(seconds>=15) endVoice();
     };
     $('voice-talk').setAttribute('aria-pressed','true'); $('voice-talk').textContent='Send question';
@@ -2810,8 +2810,8 @@ function reportPlayback(id, event) {
   postApi("/api/speech/" + encodeURIComponent(id) + "/playback", {event}).catch(() => {});
 }
 
-// Spoken-answer timing on this browser's monotonic clock: from the end of the
-// operator's speech to the first sound of the answer (not the "Checking." cue).
+// Spoken-answer timing on this browser's monotonic clock: from sending the
+// question to the first sound of the answer (not the "Checking." cue).
 function newAnswerTiming(voiceTurn, fields = {}) {
   // A voice turn still waiting for its first sound is counted as not timed.
   if (state.answerTiming && !state.answerTiming.done) finishAnswerTiming(state.answerTiming, "failed");
@@ -2842,7 +2842,7 @@ function noteAnswerText(timing) {
 function finishAnswerTiming(timing, outcome) {
   if (timing.done) return;
   // A turn longer than the server accepts is not timed, rather than recorded as the cap.
-  if (outcome === "spoken" && (timing.playing ?? timing.speechEnd) - timing.speechEnd > 120000) outcome = "failed";
+  if (outcome === "spoken" && (timing.playing ?? timing.start) - timing.start > 120000) outcome = "failed";
   timing.done = true; timing.outcome = outcome;
   clearTimeout(timing.timer);
   if (timing.voice && timing.audio && ["spoken", "blocked", "failed"].includes(outcome)) {
@@ -2851,15 +2851,14 @@ function finishAnswerTiming(timing, outcome) {
       const ms = (value) => Math.min(120000, Math.max(0, Math.round(value)));
       // The first sound ends the turn, even when its text arrived later, so
       // each stage is capped there instead of pushing the end out.
-      const playing = Math.max(timing.speechEnd, timing.playing ?? timing.speechEnd);
-      let previous = timing.speechEnd;
+      const playing = Math.max(timing.start, timing.playing ?? timing.start);
+      let previous = timing.start;
       const at = (key) => (previous = Math.min(playing, Math.max(previous, timing[key] ?? previous)));
-      const sent = at("sent"), heard = at("heard"), first = at("firstText");
-      timing.stages = {listening: ms(sent - timing.speechEnd), hear: ms(heard - sent),
-        think: ms(first - heard), speak: ms(playing - first)};
-      timing.total = ms(playing - timing.speechEnd);
+      const heard = at("heard"), first = at("firstText");
+      timing.stages = {hear: ms(heard - timing.start), think: ms(first - heard), speak: ms(playing - first)};
+      timing.total = ms(playing - timing.start);
       Object.assign(mark, {spoken_answer_ms: timing.total, stages: timing.stages});
-      if (timing.ack != null) mark.ack_ms = ms(timing.ack - timing.speechEnd);
+      if (timing.ack != null) mark.ack_ms = ms(timing.ack - timing.start);
     }
     postApi("/api/performance/marks", mark).catch(() => {});
   }
@@ -2891,8 +2890,8 @@ function renderAnswerTiming() {
     }
     bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Stages: " + legend.textContent);
     const note = document.createElement("small");
-    note.textContent = "From the end of your speech to the first sound of the answer."
-      + (timing.ack != null ? ` Acknowledged after ${perfSeconds((timing.ack - timing.speechEnd) / 1000)}.` : "");
+    note.textContent = "From sending your question to the first sound of the answer."
+      + (timing.ack != null ? ` Acknowledged after ${perfSeconds((timing.ack - timing.start) / 1000)}.` : "");
     details.append(summary, bar, legend, note);
     content = details;
   } else if (timing?.voice && timing.done && timing.outcome !== "cancelled") {

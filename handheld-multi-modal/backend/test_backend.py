@@ -3266,6 +3266,7 @@ def test_voice_marks_are_validated_and_time_the_spoken_answer():
             for bad in (spoken, {**spoken, "spoken_answer_ms": -1}, {**spoken, "spoken_answer_ms": 120001},
                         {**spoken, "spoken_answer_ms": True}, {**spoken, "spoken_answer_ms": 1.5},
                         {**spoken, "spoken_answer_ms": 1, "stages": {"other": 1}},
+                        {**spoken, "spoken_answer_ms": 1, "stages": {"listening": 1}},
                         {**spoken, "spoken_answer_ms": 1, "stages": []},
                         {**spoken, "spoken_answer_ms": 1, "ack_ms": None},
                         {**spoken, "spoken_answer_ms": 1, "question": "where?"},
@@ -3275,7 +3276,7 @@ def test_voice_marks_are_validated_and_time_the_spoken_answer():
             for total in (2400, 2600, 2500, 2800, 3500):
                 response = await client.post("/api/performance/marks", json={
                     **spoken, "spoken_answer_ms": total, "ack_ms": 700,
-                    "stages": {"listening": 1500, "hear": 300, "think": 400, "speak": 200}})
+                    "stages": {"hear": 300, "think": 400, "speak": 200}})
                 assert response.status_code == 200 and response.json()["data"] == {"recorded": "spoken"}
             assert (await client.post("/api/performance/marks", json={
                 "kind": "voice_turn", "outcome": "blocked"})).status_code == 200
@@ -3284,7 +3285,7 @@ def test_voice_marks_are_validated_and_time_the_spoken_answer():
     body = asyncio.run(check())
     voice = body["kpis"]["spoken_answer"]
     assert (voice["count"], voice["p50"], voice["p95"], voice["status"]) == (5, 2.6, None, "info"), voice
-    assert voice["stages"] == {"listening": 1.5, "hear": 0.3, "think": 0.4, "speak": 0.2}
+    assert voice["stages"] == {"hear": 0.3, "think": 0.4, "speak": 0.2}
     assert voice["acknowledged_p50"] == 0.7 and voice["untimed"] == 1
     assert body["cameras"] == {"cam1": {"health": "no_data"}}, "disabled cameras are not listed"
 

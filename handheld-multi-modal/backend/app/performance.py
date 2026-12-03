@@ -26,7 +26,7 @@ MAX_SAMPLES = 2000
 # Nearest-rank p95 of fewer than 20 samples is the largest sample.
 P95_MIN_SAMPLES = 20
 MAX_CAMERAS = 64
-VOICE_STAGES = ("listening", "hear", "think", "speak")
+VOICE_STAGES = ("hear", "think", "speak")
 VOICE_OUTCOMES = ("spoken", "blocked", "failed")
 
 

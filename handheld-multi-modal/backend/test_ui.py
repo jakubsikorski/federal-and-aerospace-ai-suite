@@ -1009,7 +1009,7 @@ def main():
                 const cueKept = state.nextUp?.ack === true; state.nextUp = null;
                 if (!cueKept) return "preloaded cue lost its ack flag";
                 const perfNow = performance.now();
-                const perfTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000, sent: perfNow - 1900, heard: perfNow - 1400, ready: true});
+                const perfTiming = newAnswerTiming(true, {start: perfNow - 2000, heard: perfNow - 1400, ready: true});
                 perfTiming.audio = true; perfTiming.firstText = perfNow - 600;
                 noteAnswerPlayback({kind:'answer', ack:true}, 'playing');
                 if (perfTiming.done || perfTiming.ack == null) return "acknowledgement ended the timing";
@@ -1017,14 +1017,14 @@ def main():
                 const perfFooter = $('answer-timing').textContent;
                 if (!perfTiming.done || $('answer-timing').hidden || !perfFooter.includes('Answered aloud in 2.0 s') || /target|✓|!/.test(perfFooter) || !perfFooter.includes('Think 800 ms')) return "answer footer: " + perfFooter;
                 // Cached answer audio can start before the first text arrives.
-                const earlyTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
+                const earlyTiming = newAnswerTiming(true, {start: perfNow - 2000});
                 noteAnswerPlayback({kind:'answer'}, 'playing');
                 if (earlyTiming.done || earlyTiming.early == null) return "audio before text was dropped or ended the timing";
                 // The first sound ends the turn even though its text arrives later.
-                earlyTiming.early = earlyTiming.speechEnd + 1000; noteAnswerText(earlyTiming);
+                earlyTiming.early = earlyTiming.start + 1000; noteAnswerText(earlyTiming);
                 if (!earlyTiming.done || earlyTiming.outcome !== 'spoken' || earlyTiming.total !== 1000 || earlyTiming.stages.speak !== 0) return "audio before text not timed to its first sound: " + earlyTiming.total;
                 const savedAudio = state.audioOn; state.audioOn = false;
-                const offTiming = newAnswerTiming(true, {speechEnd: perfNow - 2000, start: perfNow - 2000});
+                const offTiming = newAnswerTiming(true, {start: perfNow - 2000});
                 state.audioOn = true; offTiming.firstText = perfNow - 500;
                 noteAnswerPlayback({kind:'answer'}, 'playing');
                 if (offTiming.done) return "turn started with Audio off was timed";
@@ -1046,7 +1046,7 @@ def main():
                 time.sleep(.05)
             # The second mark is the turn whose audio started before its text.
             assert len(PERF_MARKS) == 2 and PERF_MARKS[1]['outcome'] == 'spoken' and 'spoken_answer_ms' in PERF_MARKS[1], PERF_MARKS
-            assert PERF_MARKS[0]['outcome'] == 'spoken' and set(PERF_MARKS[0]['stages']) == {'listening', 'hear', 'think', 'speak'} \
+            assert PERF_MARKS[0]['outcome'] == 'spoken' and set(PERF_MARKS[0]['stages']) == {'hear', 'think', 'speak'} \
                 and 1990 <= PERF_MARKS[0]['spoken_answer_ms'] <= 2500 and PERF_MARKS[0]['stages']['think'] == 800 and 'ack_ms' in PERF_MARKS[0], PERF_MARKS
             result = async_js('''const done = arguments[arguments.length - 1];
               window.eval(`(async () => {
@@ -2075,7 +2075,7 @@ def main():
                 js('return window.eval(' + json.dumps('''(() => {
                   state.performance = {version:1, window_seconds:300, kpis:{
                     time_to_alert:{p50:.25, p95:.35, count:12, status:"info"},
-                    spoken_answer:{p50:2.4, p95:2.8, count:14, status:"info", stages:{listening:1.5, hear:.3, think:.4, speak:.14}, acknowledged_p50:.8, untimed:1},
+                    spoken_answer:{p50:2.4, p95:2.8, count:14, status:"info", stages:{hear:.3, think:.4, speak:.14}, acknowledged_p50:.8, untimed:1},
                     cameras:{live:3, total:3},
                     answer_speed:{p50:9.5, count:6, status:"info"},
                     memory:{last:41, peak:52, count:30, status:"info"},
