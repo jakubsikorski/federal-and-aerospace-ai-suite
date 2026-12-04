@@ -246,8 +246,8 @@ preflight:
 	fi
 
 # Containers can leave host bind mounts root-owned after an interrupted run.
-# Repair only assets Make owns, plus the data/ and data/dlsps/ parents that a
-# fresh run creates as root. Never touch DLSPS crop stores, which belong to
+# Repair only assets Make owns, plus the data/, data/dlsps/ and config/ parents
+# that a fresh ASSET_ROOT gets created as root (setup then adds config/speech). Never touch DLSPS crop stores, which belong to
 # UID 1999 and can be mode 2700 while a producer is active.
 asset-permissions:
 	@$(ASSET_COMPOSE) run --rm --no-deps --user 0:0 --entrypoint /bin/sh \
@@ -258,7 +258,7 @@ asset-permissions:
 	            /assets/data/dlsps/yolo_export \
 	            /assets/data/dlsps/demo-video \
 	            /assets/config/tls; \
-	   chown "$$HOST_UID:$$HOST_GID" /assets/data /assets/data/dlsps; \
+	   chown "$$HOST_UID:$$HOST_GID" /assets/data /assets/data/dlsps /assets/config; \
 	   chown -R "$$HOST_UID:$$HOST_GID" \
 	     /assets/data/backend \
 	     /assets/data/model-download \
