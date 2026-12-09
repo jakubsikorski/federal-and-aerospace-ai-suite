@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET  # nosec B405
 REPO = Path(__file__).resolve().parents[1]
 REQUEST = json.loads((REPO / "config/model-download/yolo26s.json").read_text())
 MODEL = REQUEST["models"][0]["name"]
-IMAGE = "intel/model-download:2026.3.0-rc2@sha256:510c41fdad3bc6091350570ca2c6ac1d45cbfa382fbacf22853fdafb3cb566ca"
+IMAGE = "intel/model-download:2026.3.0@sha256:fad2e84ef74115021de7e825f01d0d0e4542da8c22b4dbbceb18bbc00f8ae193"
 SOURCE = "c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9"
 EXPORT_SCRIPT = "4d22f42ffe1df79800dc2ef1749f7e37f3d47bf1"
 VIDEO_URL = f"https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/{SOURCE}/microservices/dlstreamer-pipeline-server/resources/videos/classroom.avi"
