@@ -31,8 +31,11 @@ VOICE_OUTCOMES = ("spoken", "blocked", "failed")
 
 
 def _number(value) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-        return float(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return float(value) if math.isfinite(value) else None
+        except OverflowError:
+            return None
     return None
 
 
@@ -109,7 +112,8 @@ class Performance:
         per tracking session, so a lost MQTT message never breaks the rate."""
         now = self.clock()
         frames, produced = context.get("frame_sequence"), _number(context.get("observed_at"))
-        if not isinstance(frames, int) or isinstance(frames, bool) or produced is None:
+        if (not isinstance(frames, int) or isinstance(frames, bool) or frames < 0
+                or _number(frames) is None or produced is None):
             return
         with self.lock:
             camera = self.cameras.get(stream_id)
@@ -120,6 +124,8 @@ class Performance:
                 camera = self.cameras[stream_id] = Camera()
             session = context.get("tracking_session_id")
             previous = camera.counts[-1] if camera.counts else None
+            if camera.session == session and previous and frames == previous[1]:
+                return  # A redelivered observation is not a new frame.
             if camera.session != session or (previous and (
                     frames < previous[1] or not 0 <= produced - previous[0] <= FPS_WINDOW_SECONDS)):
                 # A restarted pipeline counts from zero again; after a long gap
@@ -141,7 +147,7 @@ class Performance:
 
     def voice_turn(self, outcome: str, spoken_answer_seconds: float | None = None,
                    stages: dict | None = None, ack_seconds: float | None = None) -> None:
-        """Browser-measured: end of speech to the first sound of the answer."""
+        """Browser-measured: recorded-question upload to first answer playback."""
         now = self.clock()
         with self.lock:
             if outcome != "spoken" or spoken_answer_seconds is None:

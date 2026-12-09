@@ -9,6 +9,8 @@ import math
 import threading
 import time
 
+from .performance import P95_MIN_SAMPLES
+
 log = logging.getLogger("backend.telemetry")
 
 STALE_AFTER_SECONDS = 5.0
@@ -55,7 +57,9 @@ ERROR_OUTCOMES = ("error", "timeout")
 def _epoch_ms(value) -> int | None:
     try:
         value = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(value):
         return None
     if value > 1e15:
         return int(value / 1_000_000)
@@ -81,10 +85,14 @@ def _missing_services() -> dict:
 
 
 def _number(item: dict):
-    found = (item.get("fields") or {}).get("value")
+    fields = item.get("fields")
+    found = fields.get("value") if isinstance(fields, dict) else None
     if isinstance(found, bool) or not isinstance(found, (int, float)):
         return None
-    return float(found) if math.isfinite(found) else None
+    try:
+        return float(found) if math.isfinite(found) and found >= 0 else None
+    except OverflowError:
+        return None
 
 
 def _nearest_rank(buckets: list[tuple[float, float]], total: float, q: float):
@@ -104,6 +112,12 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
         oldest = min(stamps)
         return ("stale" if not oldest
                 or now_ms - oldest > STALE_AFTER_SECONDS * 1000 else "ok")
+
+    def current_rows(rows, timestamps):
+        # Telegraf can retain an old model/device label set after a restart.
+        # Prefer current series instead of blending old cumulative state into them.
+        live = [row for row in rows if fresh(timestamps(row)) == "ok"]
+        return live or rows
 
     def groups(name: str, suffixes: tuple[str, ...]) -> dict:
         """Series of one family, grouped by their labels (le/url/host ignored)."""
@@ -139,7 +153,8 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
         # Labels such as outcome split one service's series: add them up so the
         # service is read as a whole. A gauge (in_flight) adds up the same way.
         part: dict = {"stamps": [], "bucket": {}}
-        for row in found.values():
+        rows = current_rows(list(found.values()), lambda row: row["stamps"])
+        for row in rows:
             part["stamps"] += row["stamps"]
             for bound, number in row["bucket"]:
                 part["bucket"][bound] = part["bucket"].get(bound, 0.0) + number
@@ -148,7 +163,7 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
                     part[key] = part.get(key, 0.0) + row[key]
         # Averages are weighted by their own counts; without counts one group's
         # average would be paired with every group's combined count.
-        averaged = [row for row in found.values() if "_avg" in row]
+        averaged = [row for row in rows if "_avg" in row]
         if len(averaged) == 1:
             part["_avg"] = averaged[0]["_avg"]
         elif averaged and all(row.get("_count", 0) > 0 for row in averaged):
@@ -165,27 +180,32 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
             value = part["_avg"]
         else:
             value = part.get("value")
-        if value is None:
+        if value is None or not math.isfinite(value) or (count is not None and not math.isfinite(count)):
             return _metric(unit=unit)  # no observations yet is not a zero
         p50 = p95 = None
         if part["bucket"] and count is not None:
             p50 = _nearest_rank(part["bucket"], count, 0.50)
-            p95 = _nearest_rank(part["bucket"], count, 0.95)
+            if count >= P95_MIN_SAMPLES:
+                p95 = _nearest_rank(part["bucket"], count, 0.95)
         return _metric(value, unit, fresh(part["stamps"]), p50, p95,
                        None if count is None else int(count))
 
     def read_errors(name: str, unit: str) -> dict:
         total = errors = 0.0
         stamps: list = []
-        for item in by_name.get(name, []):
+        rows = by_name.get(name, [])
+        for item in current_rows(rows, lambda row: [_epoch_ms(row.get("timestamp")) or 0]):
+            outcome = (item.get("tags") or {}).get("outcome")
+            if outcome not in ("ok", *ERROR_OUTCOMES):
+                continue
             number = _number(item)
             if number is None:
                 continue
             total += number
             stamps.append(_epoch_ms(item.get("timestamp")) or 0)
-            if str((item.get("tags") or {}).get("outcome")) in ERROR_OUTCOMES:
+            if outcome in ERROR_OUTCOMES:
                 errors += number
-        if not stamps or total <= 0:
+        if not stamps or total <= 0 or not math.isfinite(total):
             return _metric(unit=unit)  # nothing counted yet: no rate to report
         return _metric(errors / total * 100.0, unit, fresh(stamps))
 
@@ -202,11 +222,13 @@ def _services(by_name: dict[str, list[dict]], now_ms: int) -> dict:
                 continue
             top, bottom = metrics[source[0]], metrics[source[1]]
             if (top["state"] == "missing" or bottom["state"] == "missing"
+                    or top["state"] != bottom["state"] or not top["count"] or top["count"] != bottom["count"]
                     or not bottom["value"]):
                 metrics[key] = _metric(unit=unit)
             else:
-                state = "stale" if "stale" in (top["state"], bottom["state"]) else "ok"
-                metrics[key] = _metric(top["value"] / bottom["value"], unit, state)
+                ratio = top["value"] / bottom["value"]
+                metrics[key] = (_metric(ratio, unit, top["state"]) if math.isfinite(ratio)
+                                else _metric(unit=unit))
         metrics = {key: metrics[key] for key in keys}
         states = {m["state"] for m in metrics.values()} - {"missing"}
         services[svc] = {
@@ -224,14 +246,14 @@ def normalize(payload: dict, host: str, *, now: float | None = None) -> dict:
                 "history_seconds": 300, "metrics": [],
                 "services": _missing_services()}
 
+    tagged = [item for item in raw.values() if isinstance(item, dict)
+              and isinstance(item.get("tags"), dict) and isinstance(item.get("name"), str)]
     observed_hosts = sorted({
         str(item.get("tags", {}).get("host"))
-        for item in raw.values()
-        if isinstance(item, dict) and item.get("tags", {}).get("host") is not None
+        for item in tagged if item["tags"].get("host") is not None
     })
     series = [
-        item for item in raw.values()
-        if isinstance(item, dict) and item.get("tags", {}).get("host") == host
+        item for item in tagged if item["tags"].get("host") == host
     ]
     if not series:
         return {

@@ -753,7 +753,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/performance/marks")
     async def performance_mark(request: Request):
-        """Browser-measured voice turn: end of speech to the first answer sound."""
+        """Browser-measured voice turn: question upload to first answer playback."""
         try:
             mark = parse_voice_mark(await _json_body(request))
         except ValueError as exc:
@@ -851,9 +851,13 @@ def create_app() -> FastAPI:
         finally:
             if arbiter and not text.strip():
                 arbiter.end_answer(generation)
+        result = {"text": text}
         if arbiter and speak and text.strip() and not await request.is_disconnected():
-            arbiter.acknowledge(request.app.state.cfg.get("speech_ack_text", "Checking."), generation)
-        return envelope({"text": text})
+            cue = arbiter.acknowledge(
+                request.app.state.cfg.get("speech_ack_text", "Checking."), generation)
+            if cue:
+                result["ack_id"] = cue["id"]
+        return envelope(result)
 
     @app.post("/api/voice/cancel")
     async def voice_cancel(request: Request):

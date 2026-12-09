@@ -2602,7 +2602,6 @@ async function endVoice(send=true) {
   const turn=voice.turn;
   if(!turn || turn.ending) return;
   turn.ending=true;
-  const endedAt=performance.now();
   let timing=null;
   cleanCapture(turn);
   if(!send) { turn.abort.abort(); voice.version++; }
@@ -2621,9 +2620,11 @@ async function endVoice(send=true) {
     // Timed from the moment the question was sent (Send question or auto-send),
     // so the auto-send silence wait is not counted. Only if Audio was on when
     // Talk was pressed.
-    timing=newAnswerTiming(true,{start:endedAt,audio:turn.audio});
+    const wav=pcmWav(turn.parts,turn.rate);
+    timing=newAnswerTiming(true,{audio:turn.audio});
+    timing.start=performance.now();
     const response=await fetch('/api/voice/transcribe'+(state.audioOn?'?speak=true':''),{method:'POST',headers:{'content-type':'audio/wav'},
-      body:pcmWav(turn.parts,turn.rate),signal:AbortSignal.any([turn.abort.signal,AbortSignal.timeout(70000)])});
+      body:wav,signal:AbortSignal.any([turn.abort.signal,AbortSignal.timeout(70000)])});
     const body=await response.json();
     if(turn.version!==voice.version) return;
     if(!response.ok || body.error) throw new Error(body.error?.message || body.detail || 'Transcription failed.');
@@ -2633,6 +2634,7 @@ async function endVoice(send=true) {
       return;
     }
     timing.heard=performance.now(); timing.ready=true;
+    bindTimingClip(timing, "ackId", body.data.ack_id);
     $('ask-text').value=body.data.text;
     updateQuestionFilters();
     voiceStatus('Recognized. Getting your answer…');
@@ -2815,35 +2817,45 @@ function reportPlayback(id, event) {
 function newAnswerTiming(voiceTurn, fields = {}) {
   // A voice turn still waiting for its first sound is counted as not timed.
   if (state.answerTiming && !state.answerTiming.done) finishAnswerTiming(state.answerTiming, "failed");
-  state.answerTiming = {voice: voiceTurn, audio: state.audioOn, ...fields};
+  state.answerTiming = {voice: voiceTurn, audio: state.audioOn, clips: new Map(), ...fields};
   renderAnswerTiming();
   return state.answerTiming;
 }
 function noteAnswerPlayback(item, event) {
   const timing = state.answerTiming;
   // A turn started with Audio off is not timed, even if Audio is turned on later.
-  if (!timing?.voice || !timing.audio || timing.done || item.kind !== "answer") return;
-  if (event === "blocked") return finishAnswerTiming(timing, "blocked");
-  if (event === "playing" && item.ack) { timing.ack ??= performance.now(); return; }
-  if (item.ack) return;
-  // Speech and text arrive on separate connections, so cached answer audio can
-  // start first: keep its time and finish when the first text arrives.
-  if (timing.firstText == null) { if (event === "playing") timing.early ??= performance.now(); return; }
-  if (event === "playing") timing.playing = performance.now();
-  finishAnswerTiming(timing, event === "playing" ? "spoken" : "failed");
+  if (!timing?.voice || !timing.audio || timing.done || item.kind !== "answer" || !item.id) return;
+  const key = item.ack ? "ackId" : "speechId";
+  if (timing[key] != null && timing[key] !== item.id) return;
+  if (item.ack && event !== "playing") return;
+  if (!timing.clips.has(item.id)) {
+    if (timing.clips.size >= 32) timing.clips.delete(timing.clips.keys().next().value);
+    timing.clips.set(item.id, {event, at: performance.now()});
+  }
+  if (timing[key] === item.id) bindTimingClip(timing, key, item.id);
+}
+// Playback arrives on a separate connection. Keep its timestamp, but only
+// attribute it once the upload/answer response identifies the actual clip.
+function bindTimingClip(timing, key, id) {
+  if (!timing?.voice || timing.done || !id) return;
+  timing[key] = id;
+  const clip = timing.clips.get(id);
+  if (!clip) return;
+  if (key === "ackId") { timing.ack = clip.at; return; }
+  timing.playing = clip.at;
+  finishAnswerTiming(timing, clip.event === "playing" ? "spoken" : clip.event);
 }
 function noteAnswerText(timing) {
   if (!timing || timing.firstText != null) return;
   timing.firstText = performance.now();
-  if (timing.early == null) return renderAnswerTiming();
-  timing.playing = timing.early;
-  finishAnswerTiming(timing, "spoken");
+  renderAnswerTiming();
 }
 function finishAnswerTiming(timing, outcome) {
   if (timing.done) return;
   // A turn longer than the server accepts is not timed, rather than recorded as the cap.
   if (outcome === "spoken" && (timing.playing ?? timing.start) - timing.start > 120000) outcome = "failed";
   timing.done = true; timing.outcome = outcome;
+  timing.clips.clear();
   clearTimeout(timing.timer);
   if (timing.voice && timing.audio && ["spoken", "blocked", "failed"].includes(outcome)) {
     const mark = {kind: "voice_turn", outcome};
@@ -4185,7 +4197,7 @@ function renderPerformance() {
       title: "First detection of the object to alert raised, for alerts raised when the object first appears." + spread(alert)},
     {id: "voice", label: "Spoken answer", value: typicalValue(voice),
       detail: typicalDetail(voice, "answer", "answers", "Ask by voice with Audio on"),
-      title: "End of your spoken question to the first sound of the answer." + spread(voice)
+      title: "From sending your question to the first sound of the answer." + spread(voice)
         + (stages ? "\nTypical stages: " + stages : "")
         + (voice.acknowledged_p50 != null ? "\nAcknowledged after " + perfSeconds(voice.acknowledged_p50) : "")
         + (voice.untimed ? `\n${voice.untimed} not timed (browser blocked audio or no answer heard)` : "")},
@@ -4193,7 +4205,7 @@ function renderPerformance() {
     // and the slowest one (the table below lists every camera).
     {id: "cameras", label: "Cameras",
       value: cameras.total ? `${cameras.live} of ${cameras.total} live` : "—",
-      detail: !rates.length ? "No camera is sending frames"
+      detail: !rates.length ? "No processed frame rates yet"
         : rates.length === 1 ? fpsText(rates[0]) : "Slowest " + fpsText(Math.min(...rates)),
       title: "Cameras sending frames, and the slowest frame rate: frames its pipeline processed per second over the last 5 s. Every camera is listed below."},
     decodeValue != null
@@ -4846,6 +4858,7 @@ async function submitAssistant(payload, label = null) {
       if (body.error) throw new Error(body.error.message);
       if (requestVersion !== assistantRequestVersion) return;
       firstText();
+      bindTimingClip(timing, "speechId", body.data.speech_id);
       renderAssistant(body.data); received = true;
     } else {
       const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -4866,7 +4879,10 @@ async function submitAssistant(payload, label = null) {
             scrollChat();
           }
           if (event.error) throw new Error(event.error);
-          if (event.answer) { renderAssistant(event.answer); received = true; }
+          if (event.answer) {
+            bindTimingClip(timing, "speechId", event.answer.speech_id);
+            renderAssistant(event.answer); received = true;
+          }
           if (event.status) { stage = event.status; progress(); }
           if (event.done) done = true;
         }

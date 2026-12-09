@@ -261,13 +261,12 @@ class Ingest:
         if observed_at < self.last_observed.get(stream_id, 0.0):
             return
         self.last_observed[stream_id] = observed_at
-        if self.performance is not None:
-            self.performance.frame(stream_id, context)
-
         with self.lock:
             if stream_id in self.draining:
                 self.counters["dropped_draining"] += 1
                 return
+            if self.performance is not None:
+                self.performance.frame(stream_id, context)
             self._apply(stream_id, context, meta, observed_at)
 
     def _apply(self, stream_id, context, meta, observed_at) -> None:

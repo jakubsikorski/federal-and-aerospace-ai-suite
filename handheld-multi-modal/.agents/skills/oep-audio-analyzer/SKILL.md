@@ -56,5 +56,9 @@ curl -fsS --max-time 180 http://127.0.0.1:8011/v1/audio/transcriptions \
   per request. `WS /v1/realtime` (with `input_audio_buffer.preview` and a
   `low_latency` mode) targets live microphone streaming, which the Backend
   does not use.
+- Metrics-enabled builds expose `GET http://127.0.0.1:8011/metrics` on the
+  Handheld host. Scrape after a successful transcription; neither Metrics
+  Manager nor that endpoint is required for transcription. See the
+  [metrics skill](../oep-metrics-manager/SKILL.md#per-service-series-not-served-by-the-pinned-images-yet).
 - `/health` does not prove GPU execution. Check the export log and a real
   transcription.

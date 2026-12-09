@@ -3196,6 +3196,9 @@ def test_performance_camera_frame_rate_session_reset_and_eviction():
     frame(True, session="s2")
     assert [c[1] for c in perf.cameras["cam1"].counts] == [1], "a non-integer counter is ignored"
     clock[0] += 10
+    frame(1, session="s2", produced=clock[0] - 10)
+    frame(-1, session="s2")
+    frame(10 ** 400, session="s2")
     assert perf.snapshot(["cam1"])["cameras"]["cam1"]["health"] == "offline"
     for index in range(MAX_CAMERAS + 1):
         clock[0] = 200 + index
@@ -4635,8 +4638,10 @@ def test_audio_upload_limits_and_stock_alias():
             app.state.voice_warmed = float("-inf")
             assert (await client.post('/api/voice/transcribe', content=_wav(.5))).status_code == 200
             assert not app.state.arbiter.queue, "ack without speak=true"
-            assert (await client.post('/api/voice/transcribe?speak=true', content=_wav(.5))).status_code == 200
+            response = await client.post('/api/voice/transcribe?speak=true', content=_wav(.5))
+            assert response.status_code == 200
             assert [i["text"] for i in app.state.arbiter.queue] == ["Checking."]
+            assert response.json()["data"]["ack_id"] == app.state.arbiter.queue[0]["id"]
             app.state.arbiter.queue.clear()
             # Released with a pending question: alerts wait from that instant;
             # a failed upload releases them.
@@ -6232,6 +6237,42 @@ def test_telemetry_services_derivations_and_error_rate():
     # Without request time there is no RTFx to invent.
     only_audio = normalize(_svc_payload(series[:2]), "h", now=2_000_000_000)
     assert only_audio["services"]["asr"]["metrics"]["rtfx"]["state"] == "missing"
+    mismatched = _svc_payload(series)
+    mismatched["metrics"]["3"]["fields"]["value"] = 2
+    assert normalize(mismatched, "h", now=2_000_000_000)["services"]["asr"]["metrics"]["rtfx"]["state"] == "missing"
+    without_counts = _svc_payload([
+        ("audio_analyzer_audio_duration_seconds_avg", 20.0, {}),
+        ("audio_analyzer_inference_seconds_avg", 10.0 / 3, {}),
+    ])
+    asr_without_counts = normalize(without_counts, "h", now=2_000_000_000)["services"]["asr"]["metrics"]
+    assert asr_without_counts["audio_seconds"]["value"] == 20.0
+    assert asr_without_counts["rtfx"]["state"] == "missing"
+
+
+def test_telemetry_ignores_retained_service_series_from_previous_model():
+    from app.telemetry import normalize
+    retained = _svc_payload([
+        ("chatqna_requests_total", 50, {"model": "old", "outcome": "error"}),
+        ("chatqna_requests_in_flight", 10, {"model": "old"}),
+        ("chatqna_ttft_seconds_sum", 90, {"model": "old"}),
+        ("chatqna_ttft_seconds_count", 100, {"model": "old"}),
+    ], ts=1_999_999_990_000_000_000)["metrics"]
+    retained["0"]["timestamp"] = float("inf")
+    current = _svc_payload([
+        ("cpu_usage_idle", 90, {"cpu": "cpu-total"}),
+        ("chatqna_requests_total", 1, {"model": "new", "outcome": "ok"}),
+        ("chatqna_requests_in_flight", 0, {"model": "new"}),
+        ("chatqna_ttft_seconds_sum", 0.5, {"model": "new"}),
+        ("chatqna_ttft_seconds_count", 1, {"model": "new"}),
+    ])["metrics"]
+    rows = {**current, **{f"old_{key}": row for key, row in retained.items()},
+            "malformed": {"name": "tts_requests_in_flight", "tags": []}}
+    answer = normalize({"metrics": rows}, "h", now=2_000_000_000)
+    assert answer["metrics"], "a malformed service row must not erase host telemetry"
+    chat = answer["services"]["chat"]["metrics"]
+    assert chat["error_rate_percent"]["value"] == 0
+    assert chat["in_flight"]["value"] == 0
+    assert chat["ttft_seconds"]["count"] == 1 and chat["ttft_seconds"]["value"] == 0.5
 
 
 def test_telemetry_services_bucket_percentiles_nearest_rank():
@@ -6262,6 +6303,7 @@ def test_telemetry_services_bucket_percentiles_nearest_rank():
     request = normalize(_svc_payload(split), "h",
                         now=2_000_000_000)["services"]["chat"]["metrics"]["request_seconds"]
     assert request["count"] == 10 and request["value"] == 1.0 and request["p50"] == 1.0, request
+    assert request["p95"] is None
     # Averages split by a label are weighted by their own counts.
     averaged = [("chatqna_decode_tokens_per_second_avg", 20.0, {"outcome": "ok"}),
                 ("chatqna_decode_tokens_per_second_count", 3, {"outcome": "ok"}),

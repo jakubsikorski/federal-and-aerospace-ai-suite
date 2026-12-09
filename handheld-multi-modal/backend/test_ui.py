@@ -931,7 +931,7 @@ def main():
                 const explainNode = $('kpi-explain').firstChild; renderPerformance();
                 if ($('kpi-explain').firstChild !== explainNode) return "explanation rewritten on refresh (re-announced)";
                 $('kpi-grid').children[1].click();
-                if ($('kpi-explain').hidden || !$('kpi-explain').textContent.includes('first sound of the answer') || !$('kpi-explain').textContent.includes('1 not timed') || $('kpi-explain').textContent.includes('95%') || $('kpi-grid').children[1].getAttribute('aria-pressed') !== 'true') return "tap tile explanation: " + $('kpi-explain').textContent;
+                if ($('kpi-explain').hidden || !$('kpi-explain').textContent.includes('From sending your question') || !$('kpi-explain').textContent.includes('1 not timed') || $('kpi-explain').textContent.includes('95%') || $('kpi-grid').children[1].getAttribute('aria-pressed') !== 'true') return "tap tile explanation: " + $('kpi-explain').textContent;
                 $('kpi-grid').children[1].click();
                 if (!$('kpi-explain').hidden) return "tile explanation not closed";
                 if ([...$('kpi-grid').children, $('view-resources'), $('view-performance')].some(el => el.getBoundingClientRect().height < 44)) return "performance touch target under 44px";
@@ -1011,22 +1011,31 @@ def main():
                 const perfNow = performance.now();
                 const perfTiming = newAnswerTiming(true, {start: perfNow - 2000, heard: perfNow - 1400, ready: true});
                 perfTiming.audio = true; perfTiming.firstText = perfNow - 600;
-                noteAnswerPlayback({kind:'answer', ack:true}, 'playing');
+                noteAnswerPlayback({id:'cue-other', kind:'answer', ack:true}, 'blocked');
+                noteAnswerPlayback({id:'cue-current', kind:'answer', ack:true}, 'playing');
+                bindTimingClip(perfTiming, 'ackId', 'cue-current');
                 if (perfTiming.done || perfTiming.ack == null) return "acknowledgement ended the timing";
-                noteAnswerPlayback({kind:'answer'}, 'playing');
+                noteAnswerPlayback({id:'answer-other', kind:'answer'}, 'playing');
+                bindTimingClip(perfTiming, 'speechId', 'answer-current');
+                if (perfTiming.done) return "another answer clip ended the timing";
+                noteAnswerPlayback({id:'answer-current', kind:'answer'}, 'playing');
                 const perfFooter = $('answer-timing').textContent;
                 if (!perfTiming.done || $('answer-timing').hidden || !perfFooter.includes('Answered aloud in 2.0 s') || /target|✓|!/.test(perfFooter) || !perfFooter.includes('Think 800 ms')) return "answer footer: " + perfFooter;
                 // Cached answer audio can start before the first text arrives.
                 const earlyTiming = newAnswerTiming(true, {start: perfNow - 2000});
-                noteAnswerPlayback({kind:'answer'}, 'playing');
-                if (earlyTiming.done || earlyTiming.early == null) return "audio before text was dropped or ended the timing";
+                noteAnswerPlayback({id:'answer-early', kind:'answer'}, 'playing');
+                if (earlyTiming.done || !earlyTiming.clips.has('answer-early')) return "audio before text was dropped or ended the timing";
                 // The first sound ends the turn even though its text arrives later.
-                earlyTiming.early = earlyTiming.start + 1000; noteAnswerText(earlyTiming);
+                earlyTiming.clips.get('answer-early').at = earlyTiming.start + 1000;
+                noteAnswerText(earlyTiming);
+                if (earlyTiming.done) return "early audio committed before verifying its answer";
+                bindTimingClip(earlyTiming, 'speechId', 'answer-early');
                 if (!earlyTiming.done || earlyTiming.outcome !== 'spoken' || earlyTiming.total !== 1000 || earlyTiming.stages.speak !== 0) return "audio before text not timed to its first sound: " + earlyTiming.total;
                 const savedAudio = state.audioOn; state.audioOn = false;
                 const offTiming = newAnswerTiming(true, {start: perfNow - 2000});
                 state.audioOn = true; offTiming.firstText = perfNow - 500;
-                noteAnswerPlayback({kind:'answer'}, 'playing');
+                bindTimingClip(offTiming, 'speechId', 'answer-off');
+                noteAnswerPlayback({id:'answer-off', kind:'answer'}, 'playing');
                 if (offTiming.done) return "turn started with Audio off was timed";
                 state.audioOn = savedAudio;
                 const perfTyped = newAnswerTiming(false, {start: perfNow - 1200}); perfTyped.firstText = perfNow; renderAnswerTiming();
