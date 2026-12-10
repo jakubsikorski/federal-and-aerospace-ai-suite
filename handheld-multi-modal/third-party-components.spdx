@@ -124,7 +124,7 @@ Relationship: SPDXRef-Package-handheld-multi-modal DEPENDS_ON SPDXRef-Package-al
 
 PackageName: metrics-manager
 SPDXID: SPDXRef-Package-metrics-manager
-PackageVersion: 2026.3.0-rc2
+PackageVersion: 2026.3.0
 PackageSupplier: Organization: Intel Corporation
 PackageDownloadLocation: https://hub.docker.com/r/intel/metrics-manager
 PackageHomePage: https://github.com/open-edge-platform/edge-ai-libraries/tree/main/microservices/metrics-manager
@@ -132,7 +132,7 @@ PackageLicenseConcluded: Apache-2.0
 PackageLicenseDeclared: Apache-2.0
 PackageCopyrightText: <text>Copyright (C) Intel Corporation</text>
 PackageSummary: <text>Edge metrics collector (Telegraf-based) that gathers CPU/GPU/NPU/temperature hardware telemetry shown in the operator console.</text>
-ExternalRef: PACKAGE-MANAGER purl pkg:docker/intel/metrics-manager@2026.3.0-rc2
+ExternalRef: PACKAGE-MANAGER purl pkg:docker/intel/metrics-manager@2026.3.0
 FilesAnalyzed: false
 
 Relationship: SPDXRef-Package-handheld-multi-modal DEPENDS_ON SPDXRef-Package-metrics-manager

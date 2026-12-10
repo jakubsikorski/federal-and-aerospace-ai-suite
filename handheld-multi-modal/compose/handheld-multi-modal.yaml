@@ -149,7 +149,7 @@ services:
       - ${ASSET_ROOT:-..}/data/dlsps/crops:/opt/handheld-crops-output
     networks: [handheld]
   metrics:
-    image: intel/metrics-manager:2026.3.0-rc2
+    image: intel/metrics-manager:2026.3.0
     container_name: handheld-multi-modal-metrics
     restart: "no"
     # Stock upstream compose.yaml defaults (microservices/metrics-manager,
