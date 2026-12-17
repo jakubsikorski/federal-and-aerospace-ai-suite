@@ -21,7 +21,7 @@ Every change is an edit to a configuration file under `config/`; no code changes
 Restart the application with `make demo-up` (or `make up`) after editing a file, unless a
 section says otherwise. The Backend checks its configuration at startup and stops with an
 error that names the invalid value; it never falls back to another value. For starting,
-stopping, and checking the application, see [How to Operate](how-to-operate.md).
+stopping, and checking the application, see [Lifecycle and Troubleshooting](lifecycle-and-troubleshooting.md).
 
 ## Where Settings Live
 
@@ -134,7 +134,7 @@ control how alerts are dispatched and spoken:
 | Pause after a spoken alert before the next one is spoken | `alert_speech_floor_seconds` (default `3`) |
 
 To move text-to-speech between CPU and GPU, use `make speech-device`; see
-[Lifecycle Commands](how-to-operate.md#lifecycle-commands).
+[Lifecycle Commands](lifecycle-and-troubleshooting.md#lifecycle-commands).
 
 ## Set Mission Document Limits
 

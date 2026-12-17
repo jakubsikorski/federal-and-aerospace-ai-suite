@@ -104,7 +104,7 @@ accept without the question.
 
 Open <https://localhost:8443/> on the device and trust `config/tls/server.crt`. For offline
 installs, see
-[Copy to Another Device](docs/user-guide/multi-modal/how-to-operate.md#copy-to-another-device-offline).
+[Copy to Another Device](docs/user-guide/multi-modal/lifecycle-and-troubleshooting.md#copy-to-another-device-offline).
 
 ## Endpoints
 
@@ -146,7 +146,7 @@ make test-live                  Tests against the running application (after up 
 - [Deploy the Application](docs/user-guide/multi-modal/install-multimodal.md)
 - [Access Application User Interface](docs/user-guide/multi-modal/access-application.md)
 - [How to Use](docs/user-guide/multi-modal/how-to-use.md)
-- [How to Operate](docs/user-guide/multi-modal/how-to-operate.md)
+- [Lifecycle and Troubleshooting](docs/user-guide/multi-modal/lifecycle-and-troubleshooting.md)
 - [How to Customize](docs/user-guide/multi-modal/how-to-customize.md)
 - [Release Notes](docs/user-guide/release-notes.md)
 

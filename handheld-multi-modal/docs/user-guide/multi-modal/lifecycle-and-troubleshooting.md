@@ -11,7 +11,7 @@ SPDX-License-Identifier: Apache-2.0
 ```
 hide_directive-->
 
-# How to Operate
+# Lifecycle and Troubleshooting
 
 This page shows how to start, stop, check, copy, and troubleshoot the Handheld Multi-Modal
 application, and how to run its tests. To change models, pipelines, or assistant settings, see
