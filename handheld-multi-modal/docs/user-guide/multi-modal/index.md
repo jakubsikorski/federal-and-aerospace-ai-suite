@@ -46,11 +46,53 @@ Follow these steps to deploy and use the application:
 
 ![Handheld Multi-Modal architecture](../_assets/architecture.svg)
 
-The Backend is never in the video path: MediaMTX relays camera RTSP to the DL Streamer
-Pipeline Server, which publishes annotated video back over WebRTC (WHIP) and detection
-events over MQTT. The browser plays video directly from MediaMTX (WHEP) and talks to the
-Backend over HTTPS, Server-Sent Events, and WebSocket. The running application also serves
-an interactive architecture page at `/architecture.html`.
+The diagram groups services into lanes: video, events and evidence, Open Edge Platform AI
+services, and the operator and application side. Blue boxes are unmodified Open Edge Platform
+microservices with the endpoints this application calls, grey boxes are open-source
+infrastructure, and the teal boxes are the application's own Backend and UI. Line colors show the
+protocol: RTSP video, WebRTC, MQTT events, evidence images on a shared volume, and HTTPS, REST,
+or SSE.
+
+## Application pipeline overview
+
+The application has four data paths. Each screenshot highlights one path on the architecture
+diagram. To follow them interactively, open `/architecture.html` on the running application and
+select a flow.
+
+### Live video
+
+Cameras publish RTSP to MediaMTX. The DL Streamer Pipeline Server pulls the clean stream, runs
+YOLO26s detection and tracking, and publishes annotated video back to MediaMTX over WebRTC
+(WHIP). The browser plays it directly from MediaMTX (WHEP).
+
+![Live video flow](../_assets/guide-flow-video.jpg)
+
+### Detection to alert
+
+The Pipeline Server publishes every tracked object over MQTT and saves an evidence crop to a
+shared volume. The Backend applies the operator's alert rules, records incidents, and sends
+alerts to the Alert Agent for rule-based dispatch, with no LLM in the alert path. When a rule
+speaks, Text To Speech produces the audio. The browser receives the alert, image, and speech
+over SSE.
+
+![Detection to alert flow](../_assets/guide-flow-alert.jpg)
+
+### Voice question
+
+Push-to-talk audio goes from the browser to the Backend, which transcribes it with Audio
+Analyzer. Camera and history questions are answered from the Backend's detection records;
+general and mission questions go to Chat Q&A. The answer is shown and spoken with Text To
+Speech.
+
+![Voice question flow](../_assets/guide-flow-voice.jpg)
+
+### Mission question
+
+The operator uploads a PDF or Word document. The Backend validates it and sends it to Chat Q&A,
+which indexes it. Each question is answered from the most relevant passages. Chat Q&A keeps no
+conversation, so the Backend adds the previous mission turn for follow-up questions.
+
+![Mission question flow](../_assets/guide-flow-mission.jpg)
 
 ## Components
 
