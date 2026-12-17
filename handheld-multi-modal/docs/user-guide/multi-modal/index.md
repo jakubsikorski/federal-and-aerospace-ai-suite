@@ -62,7 +62,7 @@ select a flow.
 
 ### Live video
 
-Cameras publish RTSP to MediaMTX. The [**DL Streamer Pipeline Server**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/dlstreamer-pipeline-server) pulls the clean stream, runs
+Cameras publish RTSP to MediaMTX. The [**DL Streamer Pipeline Server**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/dlstreamer-pipeline-server/index.html) pulls the clean stream, runs
 YOLO26s detection and tracking, and publishes annotated video back to MediaMTX over WebRTC
 (WHIP). The browser plays it directly from MediaMTX (WHEP).
 
@@ -70,25 +70,25 @@ YOLO26s detection and tracking, and publishes annotated video back to MediaMTX o
 
 ### Detection to alert
 
-The [**Pipeline Server**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/dlstreamer-pipeline-server) publishes every tracked object over MQTT and saves an evidence crop to a
+The [**Pipeline Server**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/dlstreamer-pipeline-server/index.html) publishes every tracked object over MQTT and saves an evidence crop to a
 shared volume. The Backend applies the operator's alert rules, records incidents, and sends
-alerts to the [**Alert Agent**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/alert-agent-service) for rule-based dispatch, with no LLM in the alert path. When a rule
-speaks, [**Text To Speech**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/text-to-speech) produces the audio. The browser receives the alert, image, and speech
+alerts to the [**Alert Agent**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/alert-agent-service/index.html) for rule-based dispatch, with no LLM in the alert path. When a rule
+speaks, [**Text To Speech**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/text-to-speech/index.html) produces the audio. The browser receives the alert, image, and speech
 over SSE.
 
 ![Detection to alert flow](../_assets/architecture-flow-alert.svg)
 
 ### Voice question
 
-Push-to-talk audio goes from the browser to the Backend, which transcribes it with [**Audio Analyzer**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/audio-analyzer). Camera and history questions are answered from the Backend's detection records;
-general and mission questions go to [**Chat Q&A**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/sample-applications/chat-question-and-answer-core). The answer is shown and spoken with Text To
+Push-to-talk audio goes from the browser to the Backend, which transcribes it with [**Audio Analyzer**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/audio-analyzer/index.html). Camera and history questions are answered from the Backend's detection records;
+general and mission questions go to [**Chat Q&A**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/chat-question-and-answer-core/index.html). The answer is shown and spoken with Text To
 Speech.
 
 ![Voice question flow](../_assets/architecture-flow-voice.svg)
 
 ### Mission question
 
-The operator uploads a PDF or Word document. The Backend validates it and sends it to [**Chat Q&A**](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/sample-applications/chat-question-and-answer-core),
+The operator uploads a PDF or Word document. The Backend validates it and sends it to [**Chat Q&A**](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/chat-question-and-answer-core/index.html),
 which indexes it. Each question is answered from the most relevant passages. Chat Q&A keeps no
 conversation, so the Backend adds the previous mission turn for follow-up questions.
 
@@ -98,13 +98,13 @@ conversation, so the Backend adds the previous mission turn for follow-up questi
 
 | Service | Image | Role |
 |---------|-------|------|
-| [DL Streamer Pipeline Server](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/dlstreamer-pipeline-server) | `intel/dlstreamer-pipeline-server` | Detection, tracking, annotated WebRTC, MQTT events, evidence crops |
-| [Chat Q&A Core](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/sample-applications/chat-question-and-answer-core) | `intel/chatqna` (OpenVINO runtime) | Mission documents and assistant answers |
-| [Audio Analyzer](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/audio-analyzer) | `intel/audio-analyzer` | Speech-to-text (Whisper-medium, GPU) |
-| [Text To Speech](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/text-to-speech) | `intel/text-to-speech` | Spoken alerts and answers (SpeechT5) |
-| [Alert Agent](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/alert-agent-service) | `intel/alert-agent-service` | Rule-mode alert dispatch, no LLM in the alert path |
-| [Metrics Manager](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/metrics-manager) | `intel/metrics-manager` | Hardware telemetry |
-| [Model Download](https://github.com/open-edge-platform/edge-ai-libraries/tree/c2cdea0ef9b137986b14e6bbeebcb80dbde4c0e9/microservices/model-download) | `intel/model-download` | Prepares the YOLO26s OpenVINO™ IR on the first start |
+| [DL Streamer Pipeline Server](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/dlstreamer-pipeline-server/index.html) | `intel/dlstreamer-pipeline-server` | Detection, tracking, annotated WebRTC, MQTT events, evidence crops |
+| [Chat Q&A Core](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/chat-question-and-answer-core/index.html) | `intel/chatqna` (OpenVINO runtime) | Mission documents and assistant answers |
+| [Audio Analyzer](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/audio-analyzer/index.html) | `intel/audio-analyzer` | Speech-to-text (Whisper-medium, GPU) |
+| [Text To Speech](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/text-to-speech/index.html) | `intel/text-to-speech` | Spoken alerts and answers (SpeechT5) |
+| [Alert Agent](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/alert-agent-service/index.html) | `intel/alert-agent-service` | Rule-mode alert dispatch, no LLM in the alert path |
+| [Metrics Manager](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/metrics-manager/index.html) | `intel/metrics-manager` | Hardware telemetry |
+| [Model Download](https://docs.openedgeplatform.intel.com/2026.3/edge-ai-libraries/model-download/index.html) | `intel/model-download` | Prepares the YOLO26s OpenVINO™ IR on the first start |
 | MediaMTX | `bluenviron/mediamtx` | RTSP input, WHIP/WHEP relay |
 | Coturn | `coturn/coturn` | Loopback-only TURN relay for tunnelled browsers |
 | Mosquitto | `eclipse-mosquitto` | MQTT between the pipeline server and the Backend |
