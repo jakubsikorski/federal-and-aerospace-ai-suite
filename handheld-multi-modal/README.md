@@ -67,8 +67,8 @@ Open Edge Platform services use unmodified published container images. Exact ima
 
 [![Architecture diagram](docs/user-guide/_assets/architecture.svg)](docs/user-guide/_assets/architecture.svg)
 
-The Backend is never in the video path. The running application also serves an interactive
-architecture page at `/architecture.html`.
+The running application also serves an interactive architecture page at `/architecture.html`,
+where you can follow the live video, alert, voice, and mission document flows.
 
 ## Prerequisites
 
