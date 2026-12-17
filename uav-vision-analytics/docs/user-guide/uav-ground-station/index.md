@@ -8,7 +8,7 @@
   <a class="icon_document" href="https://github.com/open-edge-platform/federal-and-aerospace-ai-suite/blob/release-2026.3.0/uav-ground-station/README.md">
      Readme
   </a>
-  <a class="icon_download" href="https://github.com/open-edge-platform/federal-and-aerospace-ai-suite/releases/download/2026.3.0/uav-mission-apps.zip">
+  <a class="icon_download" href="https://github.com/open-edge-platform/federal-and-aerospace-ai-suite/releases">
      Download Package
   </a>
 </div>
@@ -25,7 +25,7 @@ application.
 
 ## Documentation
 
-- [Installation on Ubuntu](./installation-on-ubuntu.md): install and start the ground station on Ubuntu 24.04
+- [Installation on Ubuntu](../infrastructure/uav-ground-station/installation-on-ubuntu.md): install and start the ground station on Ubuntu 24.04
   with the OEP CLI Installer.
 - [Get Started](./get-started.md): deploy the ground station, connect a UAV host, and use VSS search,
   multiple UAVs, and Flight Summary.
@@ -36,7 +36,6 @@ application.
 :::{toctree}
 :hidden:
 
-Installation on Ubuntu <./installation-on-ubuntu.md>
 Get Started <./get-started.md>
 Configuration <./configuration.md>
 Release Notes <./release-notes.md>

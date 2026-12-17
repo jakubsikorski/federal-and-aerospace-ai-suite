@@ -61,7 +61,7 @@ sequenceDiagram
 
 ### System Requirements
 
-See [System Requirements](../../get-started/system-requirements.md) for the full list of software and hardware prerequisites.
+See [System Requirements](../../infrastructure/uav-vision-analytics/system-requirements.md) for the full list of software and hardware prerequisites.
 
 ### 1. Configure environment
 
@@ -75,7 +75,7 @@ There are two options available to get the application source:
 Download the compressed file and get into the directory:
 
 ```bash
-curl -OjL https://github.com/open-edge-platform/federal-and-aerospace-ai-suite/releases/download/2026.3.0/uav-mission-apps.zip
+curl -OjL https://github.com/open-edge-platform/federal-and-aerospace-ai-suite/releases/download/v2026.3.0/uav-mission-apps.zip
 ```
 
 Decompress the downloaded file:
