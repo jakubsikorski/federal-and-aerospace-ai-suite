@@ -24,8 +24,9 @@ Follow these steps to deploy and use the application:
 
 1. [Install Handheld Multi-Modal Application](./install-multimodal.md) — Download and deploy the application stack.
 2. [Access Application User Interface](./access-application.md) — Open the operator console locally or through an SSH tunnel.
-3. [Operator Guide](./operator-guide.md) — Use cameras, evidence, the assistant, mission documents, alerts, and voice.
-4. [Application Operations](./application-operations.md) — Lifecycle commands, offline copy to other devices, and model changes.
+3. [How to Use](./how-to-use.md) — Use cameras, evidence, the assistant, mission documents, alerts, and voice.
+4. [How to Operate](./how-to-operate.md) — Lifecycle commands, readiness checks, offline copy to other devices, troubleshooting, and tests.
+5. [How to Customize](./how-to-customize.md) — Change the detector device and model, tune the assistant, describe cameras, and set mission limits.
 
 
 ## Features
@@ -124,8 +125,9 @@ Model sources and licenses are listed in
 
 Install Handheld Multi-Modal Application <./install-multimodal.md>
 Access Application User Interface <./access-application.md>
-Operator Guide <./operator-guide.md>
-Application Operations <./application-operations.md>
+How to Use <./how-to-use.md>
+How to Operate <./how-to-operate.md>
+How to Customize <./how-to-customize.md>
 
 :::
 hide_directive-->
