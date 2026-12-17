@@ -65,7 +65,7 @@ Cameras publish RTSP to MediaMTX. The DL Streamer Pipeline Server pulls the clea
 YOLO26s detection and tracking, and publishes annotated video back to MediaMTX over WebRTC
 (WHIP). The browser plays it directly from MediaMTX (WHEP).
 
-![Live video flow](../_assets/guide-flow-video.png)
+![Live video flow](../_assets/architecture-flow-video.svg)
 
 ### Detection to alert
 
@@ -75,7 +75,7 @@ alerts to the Alert Agent for rule-based dispatch, with no LLM in the alert path
 speaks, Text To Speech produces the audio. The browser receives the alert, image, and speech
 over SSE.
 
-![Detection to alert flow](../_assets/guide-flow-alert.png)
+![Detection to alert flow](../_assets/architecture-flow-alert.svg)
 
 ### Voice question
 
@@ -84,7 +84,7 @@ Analyzer. Camera and history questions are answered from the Backend's detection
 general and mission questions go to Chat Q&A. The answer is shown and spoken with Text To
 Speech.
 
-![Voice question flow](../_assets/guide-flow-voice.png)
+![Voice question flow](../_assets/architecture-flow-voice.svg)
 
 ### Mission question
 
@@ -92,7 +92,7 @@ The operator uploads a PDF or Word document. The Backend validates it and sends 
 which indexes it. Each question is answered from the most relevant passages. Chat Q&A keeps no
 conversation, so the Backend adds the previous mission turn for follow-up questions.
 
-![Mission question flow](../_assets/guide-flow-mission.png)
+![Mission question flow](../_assets/architecture-flow-mission.svg)
 
 ## Components
 
